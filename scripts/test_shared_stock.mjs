@@ -7,6 +7,7 @@ const sql = (s, params) => db.query(s, params);
 const load = (folder, name) => readFileSync(new URL(`../supabase/${folder}/${name}.sql`, import.meta.url), 'utf8');
 const protocol = '20261207130000_shared_stock_operations';
 const shared = '20261207140000_link_stock_app_to_pos';
+const readiness = '20261207150000_pos_stock_cutover_readiness';
 const uuid = (n) => `00000000-0000-4000-8000-${n.toString().padStart(12,'0')}`;
 const amount = async (id = 'milk') => Number((await sql('select current_stock from inventory where id=$1',[id])).rows[0]?.current_stock);
 async function legacy(statement) {
@@ -45,22 +46,33 @@ try {
   await db.exec(load('migrations','20261207120000_inventory_and_costing'));
   await db.exec(load('migrations',protocol));
   await db.exec(load('migrations',shared));
+  await db.exec(load('migrations',readiness));
+  await db.exec(load('rollbacks',readiness));
   await db.exec(load('rollbacks',shared));
   await db.exec(load('rollbacks',protocol));
   assert.equal((await sql("select count(*)::int as n from pg_publication_tables where pubname='supabase_realtime'")).rows[0].n,2);
   await db.exec(load('migrations',protocol));
   await db.exec(load('migrations',shared));
+  await db.exec(load('migrations',readiness));
 
   await db.exec(`set test.actor='${uuid(98)}'; set test.staff='no'; set role authenticated`);
   assert.deepEqual((await sql('select * from inv_item_details')).rows,[]);
   await assert.rejects(soldOut,{code:'42501'});
+  await assert.rejects(()=>sql("select inv_report_pos_stock_ready('test-device',10154,3,2)"),{code:'42501'});
   await assert.rejects(()=>operation(1,'delta',-4),{code:'42501'});
   await db.exec('reset role; set role anon');
   await assert.rejects(()=>sql('select * from inv_shared_moves'),{code:'42501'});
   await assert.rejects(()=>sql('select inv_stock_ready()'),{code:'42501'});
   await db.exec(`reset role; set test.staff='yes'; set role authenticated`);
   await assert.rejects(()=>operation(1,'delta',-4),{code:'PT503'});
+  await sql("select inv_report_pos_stock_ready('test-device',10154,3,2)");
+  await sql("select inv_report_pos_stock_ready('test-device',10154,4,1)");
   await db.exec('reset role');
+  const readinessRows = (await sql("select device_hash, build, queued, differing_quantities from private.inv_pos_stock_ready")).rows;
+  assert.equal(readinessRows.length,1);
+  assert.notEqual(readinessRows[0].device_hash,'test-device');
+  assert.equal(readinessRows[0].queued,4);
+  assert.equal((await sql('select enabled from private.inv_stock_cutover')).rows[0].enabled,false);
   await legacy("update inventory set current_stock=98 where id='milk'");
   assert.equal(await amount(),98,'staging leaves current POS quantity writes alone');
 
