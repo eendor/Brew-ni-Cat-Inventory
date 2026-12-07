@@ -29,7 +29,7 @@ Use a staff account: a Supabase Auth account with `app_metadata.role` set to `st
 
 Staff changes refresh open Stock screens through Supabase Realtime. A periodic refresh covers disconnects. Connect reads the same availability field; an older Android POS sees updates on its next sync. Unsent purchases, counts and adjustments are kept per staff account on the device and retried with the same operation ID. The displayed quantity remains the last synced POS amount until Supabase confirms the operation.
 
-**Rollout:** quantity writes are staged but disabled in production while the installed Android POS versions still upload absolute snapshots. Shared stock, recipes, menu availability and costing don't need the quantity-write switch. See the [cutover checklist](docs/shared-stock-cutover.md) before enabling it.
+**Rollout:** Stock and POS build 10154 are published. Quantity writes turn on automatically after both known POS devices report the new sync build, matching quantities and no queued changes. Shared stock visibility, recipes, menu availability and costing don't wait for that switch. See the [cutover checklist](docs/shared-stock-cutover.md).
 
 ## How the numbers work
 

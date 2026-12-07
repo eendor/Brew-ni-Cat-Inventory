@@ -8,6 +8,7 @@ const load = (folder, name) => readFileSync(new URL(`../supabase/${folder}/${nam
 const protocol = '20261207130000_shared_stock_operations';
 const shared = '20261207140000_link_stock_app_to_pos';
 const readiness = '20261207150000_pos_stock_cutover_readiness';
+const armed = '20261207160000_armed_stock_cutover';
 const uuid = (n) => `00000000-0000-4000-8000-${n.toString().padStart(12,'0')}`;
 const amount = async (id = 'milk') => Number((await sql('select current_stock from inventory where id=$1',[id])).rows[0]?.current_stock);
 async function legacy(statement) {
@@ -47,6 +48,8 @@ try {
   await db.exec(load('migrations',protocol));
   await db.exec(load('migrations',shared));
   await db.exec(load('migrations',readiness));
+  await db.exec(load('migrations',armed));
+  await db.exec(load('rollbacks',armed));
   await db.exec(load('rollbacks',readiness));
   await db.exec(load('rollbacks',shared));
   await db.exec(load('rollbacks',protocol));
@@ -54,6 +57,7 @@ try {
   await db.exec(load('migrations',protocol));
   await db.exec(load('migrations',shared));
   await db.exec(load('migrations',readiness));
+  await db.exec(load('migrations',armed));
 
   await db.exec(`set test.actor='${uuid(98)}'; set test.staff='no'; set role authenticated`);
   assert.deepEqual((await sql('select * from inv_item_details')).rows,[]);
@@ -92,6 +96,28 @@ try {
   await db.exec("update items set is_available=true where id='tea'");
   assert.equal((await sql("select is_available from items where id='tea'")).rows[0].is_available,true,'explicit edits still work');
 
+  const gate = async () => (await sql('select enabled from private.inv_stock_cutover')).rows[0].enabled;
+  await db.exec(`insert into private.inv_armed_stock_cutover (required_build,required_devices,release_at)
+    values (10154, array[md5('inventory-cutover:test-device'),md5('inventory-cutover:shop-fixture')],now()-interval '1 minute');
+    set role authenticated;`);
+  await assert.rejects(()=>sql('select private.inv_finish_armed_stock_cutover()'),{code:'42501'});
+  await sql("select inv_report_pos_stock_ready('test-device',10154,0,0)");
+  await sql("select inv_report_pos_stock_ready('unknown-device',10154,0,0)");
+  await sql("select inv_report_pos_stock_ready('shop-fixture',10154,0,2)");
+  await db.exec('reset role');
+  assert.equal(await gate(),false,'an unrelated terminal or a mismatched till cannot open writes');
+  await db.exec('set role authenticated');
+  await sql("select inv_report_pos_stock_ready('shop-fixture',10154,1,0)");
+  await db.exec('reset role');
+  assert.equal(await gate(),false,'pending edits need review before cutover');
+  await db.exec('set role authenticated');
+  await sql("select inv_report_pos_stock_ready('shop-fixture',10154,0,0)");
+  await db.exec('reset role');
+  assert.equal(await gate(),true,'only both clean expected devices open stock writes');
+  await db.exec("update private.inv_stock_cutover set enabled=false; set role authenticated;");
+  await sql("select inv_report_pos_stock_ready('shop-fixture',10154,0,0)");
+  await db.exec('reset role');
+  assert.equal(await gate(),false,'a completed cutover cannot be re-opened by a later report');
   await db.exec('update private.inv_stock_cutover set enabled=true; set role authenticated');
   assert.equal(Number((await operation(1,'delta',-4)).rows[0].balance),94);
   await operation(2,'delta',-7);
@@ -117,7 +143,7 @@ try {
   assert.equal((await sql("select count(*)::int as n from inv_shared_moves where voided")).rows[0].n,1);
   await assert.rejects(()=>db.exec(load('rollbacks',shared)),{code:'P0001'});
   await db.exec('rollback;');
-  console.log('PASS: staging and rollback, RLS/RPC authorization, two sales and retry, stale count, receipts and void, legacy catalog protection, recipe conflicts');
+  console.log('PASS: staging and rollback, one-time verified cutover, RLS/RPC authorization, two sales and retry, stale count, receipts and void, legacy catalog protection, recipe conflicts');
 } finally {
   await db.close();
 }
