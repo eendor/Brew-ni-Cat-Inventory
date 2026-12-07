@@ -1,0 +1,129 @@
+//! Brew ni Cat Stock: the shop's stock, recipes and costs. A web app that installs to the home
+//! screen on iPhone, iPad, Android, Mac and Windows, and keeps working without internet.
+
+mod api;
+mod data;
+mod local;
+mod model;
+mod pages;
+mod ui;
+
+use dioxus::prelude::*;
+use pages::*;
+use ui::Icon;
+
+const CSS: Asset = asset!("/assets/app.css");
+
+#[derive(Routable, Clone, PartialEq, Debug)]
+#[rustfmt::skip]
+pub enum Route {
+    #[layout(Shell)]
+        #[route("/")]
+        StockPage {},
+        #[route("/count")]
+        CountPage {},
+        #[route("/items/new")]
+        NewItemPage {},
+        #[route("/items/:id")]
+        ItemPage { id: String },
+        #[route("/recipes")]
+        RecipesPage {},
+        #[route("/recipes/:slug")]
+        RecipePage { slug: String },
+        #[route("/money")]
+        MoneyPage {},
+        #[route("/history")]
+        HistoryPage {},
+        #[route("/:..segments")]
+        NotFound { segments: Vec<String> },
+}
+
+fn main() {
+    dioxus::launch(App);
+}
+
+#[component]
+fn App() -> Element {
+    let ctx = data::use_app_context();
+    let signed_in = ctx.api.session.read().is_some();
+    rsx! {
+        document::Stylesheet { href: CSS }
+        if !api::configured() {
+            ui::Unconfigured {}
+        } else if signed_in {
+            Router::<Route> {}
+        } else {
+            SignInPage {}
+        }
+    }
+}
+
+/// Which bottom tab a page belongs to.
+fn tab_of(route: &Route) -> usize {
+    match route {
+        Route::StockPage {} | Route::NewItemPage {} | Route::ItemPage { .. } => 0,
+        Route::CountPage {} => 1,
+        Route::RecipesPage {} | Route::RecipePage { .. } => 2,
+        Route::MoneyPage {} => 3,
+        Route::HistoryPage {} => 4,
+        Route::NotFound { .. } => 9,
+    }
+}
+
+#[component]
+fn Shell() -> Element {
+    let ctx = use_context::<data::Ctx>();
+    let route = use_route::<Route>();
+    let current = tab_of(&route);
+    let loaded = *ctx.loaded.read();
+    let error = ctx.error.read().clone();
+    let tabs = [
+        (Route::StockPage {}, "stock", "Stock"),
+        (Route::CountPage {}, "count", "Count"),
+        (Route::RecipesPage {}, "recipes", "Recipes"),
+        (Route::MoneyPage {}, "money", "Money"),
+        (Route::HistoryPage {}, "history", "History"),
+    ];
+    rsx! {
+        div { class: "shell",
+            ui::TopBar {}
+            main { class: "page",
+                if loaded {
+                    Outlet::<Route> {}
+                } else if let Some(e) = error {
+                    div { class: "center-box",
+                        h2 { "Couldn't load the stock" }
+                        p { class: "muted", "{e}" }
+                        button { class: "btn primary", onclick: move |_| ctx.reload(), "Try again" }
+                    }
+                } else {
+                    ui::Spinner { text: "Loading the stock…" }
+                }
+            }
+            nav { class: "tabs",
+                for (i, (to, icon, label)) in tabs.into_iter().enumerate() {
+                    Link {
+                        key: "{label}",
+                        class: if i == current { "tab on" } else { "tab" },
+                        to,
+                        Icon { name: icon }
+                        span { "{label}" }
+                    }
+                }
+            }
+            ui::Toast {}
+        }
+    }
+}
+
+#[component]
+fn NotFound(segments: Vec<String>) -> Element {
+    let path = segments.join("/");
+    rsx! {
+        div { class: "center-box",
+            h2 { "Nothing here" }
+            p { class: "muted", "There's no page at /{path}." }
+            Link { class: "btn primary", to: Route::StockPage {}, "Go to Stock" }
+        }
+    }
+}
