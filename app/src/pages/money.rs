@@ -5,9 +5,9 @@ use costing::stock::Kind;
 use dioxus::prelude::*;
 use futures::try_join;
 
-use crate::data::{fetch_orders, fetch_sales, Ctx, Data};
+use crate::data::{fetch_orders, fetch_sales, Ctx};
 use crate::local::{self, Month};
-use crate::model::{FixedCost, Recipe, Settings};
+use crate::model::{FixedCost, Settings};
 use crate::ui::{num_input, parse_num, tone, Icon, PageHead, Spinner, Stat};
 
 const DAY_MS: i64 = 86_400_000;
@@ -136,11 +136,11 @@ pub fn MoneyPage() -> Element {
                     }
                     if f.listed > 0.0 && !known {
                         p { class: "hint warn-text",
-                            "None of these sales have a recipe yet, so ingredients aren't counted. Add recipes on the Recipes tab."
+                            "These sales don't have fully priced recipes yet. Add recipes and ingredient prices to include those costs."
                         }
                     } else if f.listed > 0.0 && coverage < 0.995 {
                         p { class: "hint warn-text",
-                            "Only {pct(coverage * 100.0)} of sales have a recipe. Ingredients for the rest are guessed at the same share."
+                            "Only {pct(coverage * 100.0)} of sales have a fully priced recipe. Ingredient costs for the rest are estimated at the same share."
                         }
                     }
                     if costs.is_empty() {
@@ -279,6 +279,10 @@ pub fn MoneyPage() -> Element {
                     div { class: "fact",
                         span { "Target margin" }
                         span { "{pct(s.target_margin_pct)}" }
+                    }
+                    div { class: "fact",
+                        span { "Ingredient wastage allowance" }
+                        span { "{pct(s.wastage_pct)}" }
                     }
                     div { class: "fact",
                         span { "Buffer on fixed costs" }
@@ -460,6 +464,7 @@ fn SettingsForm(on_done: EventHandler) -> Element {
     let mut sales_tax = use_signal(|| num_input(start.sales_tax_pct));
     let mut buffer = use_signal(|| num_input(start.contingency_pct));
     let mut target = use_signal(|| num_input(start.target_margin_pct));
+    let mut wastage = use_signal(|| num_input(start.wastage_pct));
     let mut open_days = use_signal(|| start.open_days.to_string());
     let mut setup = use_signal(|| num_input(start.setup_cost));
     let mut busy = use_signal(|| false);
@@ -483,6 +488,7 @@ fn SettingsForm(on_done: EventHandler) -> Element {
                 sales_tax_pct: if vat() { 0.0 } else { read(sales_tax(), "Percentage tax", 0.0, 50.0)? },
                 contingency_pct: read(buffer(), "The buffer", 0.0, 100.0)?,
                 target_margin_pct: read(target(), "The target margin", 0.0, 95.0)?,
+                wastage_pct: read(wastage(), "The wastage allowance", 0.0, 99.99)?,
                 open_days: read(open_days(), "Open days", 1.0, 31.0)?.round() as i32,
                 setup_cost: read(setup(), "The one-time cost", 0.0, 1e9)?,
             })
@@ -538,6 +544,11 @@ fn SettingsForm(on_done: EventHandler) -> Element {
                 span { class: "hint", "The share of each price to keep after ingredients and tax. Prices below it are marked." }
             }
             label { class: "field",
+                span { "Ingredient wastage allowance, %" }
+                input { inputmode: "decimal", value: "{wastage}", oninput: move |e| wastage.set(e.value()) }
+                span { class: "hint", "Adds to the cost estimate, not the POS deduction." }
+            }
+            label { class: "field",
                 span { "Buffer on fixed costs, %" }
                 input {
                     r#type: "text",
@@ -582,21 +593,6 @@ fn SettingsForm(on_done: EventHandler) -> Element {
     }
 }
 
-/// The price a recipe sells at: the POS price for its size and flavor, or a menu idea's price.
-fn recipe_price(d: &Data, r: &Recipe) -> Option<f64> {
-    if r.is_extra() {
-        return None;
-    }
-    match r.pos_item_id.as_deref() {
-        None => r.price.filter(|p| *p > 0.0),
-        Some(id) => {
-            let m = d.menu_item(id)?;
-            let size = m.size(&r.size).or_else(|| m.sizes.first())?;
-            size.price_for(&r.flavor)
-        }
-    }
-}
-
 #[component]
 fn PriceCheck() -> Element {
     let ctx = use_context::<Ctx>();
@@ -608,20 +604,15 @@ fn PriceCheck() -> Element {
     let d = ctx.data.read();
     let s = d.settings.clone();
     let tax = s.tax();
-    let mut options: Vec<(String, String)> = d
-        .recipes
-        .iter()
-        .filter(|r| !r.archived)
-        .map(|r| (r.id.clone(), d.recipe_label(r)))
-        .collect();
-    options.sort_by_key(|(_, l)| l.to_lowercase());
+    let options = d.servings();
     let src = source();
-    let (cost, unpriced) = if src.is_empty() {
-        (parse_num(&cost_text()).filter(|c| *c >= 0.0), 0)
+    let chosen = options.iter().find(|r| r.label == src);
+    let (cost, unpriced) = if let Some(row) = chosen {
+        (Some(row.cost.total), row.cost.unpriced)
     } else {
-        let c = d.serving_cost(&src);
-        (Some(c.total), c.unpriced)
+        (parse_num(&cost_text()).filter(|c| *c >= 0.0), 0)
     };
+    let from_recipe = chosen.is_some();
     let fixed_total = money::fixed_total(d.costs.iter().map(|c| c.amount).sum(), s.contingency_pct);
     let open_days = if s.open_days > 0 { s.open_days as u32 } else { 26 };
     drop(d);
@@ -648,21 +639,19 @@ fn PriceCheck() -> Element {
                     value: "{src}",
                     onchange: move |e| {
                         let id = e.value();
-                        if !id.is_empty() {
-                            let d = ctx.data.peek();
-                            if let Some(p) = d.recipe(&id).and_then(|r| recipe_price(&d, r)) {
-                                price_text.set(num_input(p));
-                            }
+                        let next = ctx.data.peek().servings().into_iter().find(|r| r.label == id);
+                        if let Some(r) = next {
+                            price_text.set(r.price.map(num_input).unwrap_or_default());
                         }
                         source.set(id);
                     },
                     option { value: "", "I'll type the cost" }
-                    for (id, label) in options {
-                        option { key: "{id}", value: "{id}", "{label}" }
+                    for row in options {
+                        option { key: "{row.label}", value: "{row.label}", "{row.label}" }
                     }
                 }
             }
-            if src.is_empty() {
+            if !from_recipe {
                 label { class: "field",
                     span { "Cost of one serving" }
                     div { class: "money-input",

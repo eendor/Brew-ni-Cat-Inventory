@@ -4,6 +4,7 @@
 //! sign-in carries the staff member's own token, so the database's staff-only rules apply.
 
 use dioxus::prelude::*;
+use gloo_timers::future::TimeoutFuture;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -25,6 +26,15 @@ fn base() -> &'static str {
 
 fn key() -> &'static str {
     KEY.unwrap_or("")
+}
+
+pub fn realtime_url() -> Option<String> {
+    let mut url = reqwest::Url::parse(base()).ok()?;
+    let scheme = match url.scheme() { "https" => "wss", "http" => "ws", _ => return None };
+    url.set_scheme(scheme).ok()?;
+    url.set_path("/realtime/v1/websocket");
+    url.query_pairs_mut().clear().append_pair("apikey", key()).append_pair("vsn", "1.0.0");
+    Some(url.into())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -159,10 +169,6 @@ pub async fn sign_in(email: &str, password: &str) -> Result<Session, ApiError> {
 /// How an insert treats a row whose id is already there.
 #[derive(Clone, Copy, PartialEq)]
 pub enum OnConflict {
-    /// A plain insert.
-    Fail,
-    /// Keep the row that's there (resending an entry is harmless).
-    Skip,
     /// Replace it with the new values.
     Replace,
 }
@@ -171,6 +177,7 @@ pub enum OnConflict {
 #[derive(Clone, Copy, PartialEq)]
 pub struct Api {
     pub session: Signal<Option<Session>>,
+    pub refreshing: Signal<bool>,
 }
 
 impl Api {
@@ -190,23 +197,41 @@ impl Api {
 
     /// The staff member's token, renewed first when it's about to run out.
     pub async fn bearer(&self) -> Result<String, ApiError> {
-        let current = self.session.peek().clone().ok_or(ApiError::SignedOut)?;
-        if current.expires_at - local::now_ms() / 1000 > 90 {
-            return Ok(current.access_token);
-        }
-        match token("refresh_token", json!({ "refresh_token": current.refresh_token })).await {
-            Ok(fresh) => {
-                local::save(SESSION_KEY, &fresh);
-                let t = fresh.access_token.clone();
-                let mut s = self.session;
-                s.set(Some(fresh));
-                Ok(t)
+        loop {
+            let current = self.session.peek().clone().ok_or(ApiError::SignedOut)?;
+            if current.expires_at - local::now_ms() / 1000 > 90 {
+                return Ok(current.access_token);
             }
-            Err(ApiError::SignedOut) | Err(ApiError::NotStaff) => {
-                self.sign_out();
-                Err(ApiError::SignedOut)
+            if *self.refreshing.peek() {
+                TimeoutFuture::new(50).await;
+                continue;
             }
-            Err(e) => Err(e),
+            // Refresh tokens rotate. A foreground edit, Realtime heartbeat and REST
+            // reload must never try to rotate the same token at the same time.
+            struct Refresh(Signal<bool>);
+            impl Drop for Refresh {
+                fn drop(&mut self) { self.0.set(false); }
+            }
+            let mut gate = Refresh(self.refreshing);
+            gate.0.set(true);
+            let reply = token("refresh_token", json!({ "refresh_token": &current.refresh_token })).await;
+            if !self.session.peek().as_ref().is_some_and(|s| s.refresh_token == current.refresh_token) {
+                return Err(ApiError::SignedOut);
+            }
+            return match reply {
+                Ok(fresh) => {
+                    local::save(SESSION_KEY, &fresh);
+                    let t = fresh.access_token.clone();
+                    let mut s = self.session;
+                    s.set(Some(fresh));
+                    Ok(t)
+                }
+                Err(ApiError::SignedOut) | Err(ApiError::NotStaff) => {
+                    self.sign_out();
+                    Err(ApiError::SignedOut)
+                }
+                Err(e) => Err(e),
+            };
         }
     }
 
@@ -218,7 +243,8 @@ impl Api {
         let bearer = self.bearer().await?;
         let resp = req
             .header("apikey", key())
-            .bearer_auth(bearer)
+            .header("X-Client-Info", "brew-ni-cat-stock")
+            .bearer_auth(&bearer)
             .send()
             .await
             .map_err(|_| ApiError::Offline)?;
@@ -233,7 +259,9 @@ impl Api {
             .unwrap_or_default();
         Err(match status {
             401 => {
-                self.sign_out();
+                if self.session.peek().as_ref().is_some_and(|s| s.access_token == bearer) {
+                    self.sign_out();
+                }
                 ApiError::SignedOut
             }
             _ if code == "PGRST205" || code == "PGRST202" || code == "42P01" => ApiError::MissingTables,
@@ -259,11 +287,6 @@ impl Api {
 
     pub async fn insert<B: Serialize + ?Sized>(&self, table: &str, rows: &B, on_conflict: OnConflict) -> Result<(), ApiError> {
         let (url, prefer) = match on_conflict {
-            OnConflict::Fail => (Self::url(table), "return=minimal"),
-            OnConflict::Skip => (
-                format!("{}?on_conflict=id", Self::url(table)),
-                "resolution=ignore-duplicates,return=minimal",
-            ),
             OnConflict::Replace => (
                 format!("{}?on_conflict=id", Self::url(table)),
                 "resolution=merge-duplicates,return=minimal",
@@ -287,6 +310,13 @@ impl Api {
             .delete(format!("{}?{filter}", Self::url(table)))
             .header("Prefer", "return=minimal");
         self.send(req).await.map(|_| ())
+    }
+
+    /// Calls a stable read-only database function.
+    pub async fn read_rpc<T: DeserializeOwned>(&self, name: &str) -> Result<T, ApiError> {
+        let req = reqwest::Client::new().get(Self::url(&format!("rpc/{name}")));
+        let text = self.send(req).await?;
+        serde_json::from_str(&text).map_err(|_| ApiError::Server(200, "Unexpected stock setup reply".into()))
     }
 
     /// Calls a database function.

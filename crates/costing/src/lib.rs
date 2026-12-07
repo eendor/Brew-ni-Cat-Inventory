@@ -9,3 +9,5 @@ pub mod price;
 pub mod recipe;
 pub mod sales;
 pub mod stock;
+
+pub mod pos;

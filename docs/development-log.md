@@ -28,3 +28,11 @@ It is not applied to the live database yet; that waits for an OK.
 4. Whether the shop is VAT-registered.
 5. Monthly rent, wages and bills.
 6. The reopening date.
+
+## 2026-12-07: One stock list for POS, Stock and Connect
+
+The database plan in the first entry is superseded for the shared app. The original tables were applied and are retained; the shared app reads POS amounts and recipe mappings instead of using a parallel shelf balance. Recipe amounts follow the POS's base, size, flavor, combined and add-on rules. Stock reads fulfilled Connect orders through the existing POS sales rows rather than counting them again.
+
+Two Android installations can upload the same absolute quantity for different reasons. A timed merge cannot tell a real adjustment from another device's newly downloaded value. I replaced it with explicit, idempotent operations: Android keeps them in Room while offline, and Supabase applies each ID once under a row lock. Staff counts use the existing amount as a precondition. Legacy menu and recipe uploads cannot overwrite explicitly managed availability or targets.
+
+The shared migrations were staged in production with approval. I verified the three guards, staff-only RPC grants and the new Realtime publication entries. The production quantity-write gate is **off**. No shop stock or menu rows were edited for testing. The [cutover checklist](shared-stock-cutover.md) covers release approval, the two devices and verification before activation.

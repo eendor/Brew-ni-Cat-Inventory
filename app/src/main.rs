@@ -6,6 +6,7 @@ mod data;
 mod local;
 mod model;
 mod pages;
+mod realtime;
 mod ui;
 
 use dioxus::prelude::*;

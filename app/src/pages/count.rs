@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use costing::stock::{self, Kind};
 use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::data::Ctx;
 use crate::local;
@@ -9,26 +10,33 @@ use crate::model::Item;
 use crate::ui::{amount_from, PageHead};
 use crate::Route;
 
-const DRAFT_KEY: &str = "bnc.countDraft";
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct CountDraft {
+    packs: String,
+    loose: String,
+    expected: f64,
+}
 
-/// What's typed so far, per item: (packs, loose). Kept on the device until saved.
-type Draft = BTreeMap<String, (String, String)>;
+type Draft = BTreeMap<String, CountDraft>;
 
 #[component]
 pub fn CountPage() -> Element {
     let ctx = use_context::<Ctx>();
-    let mut draft = use_signal(|| local::load::<Draft>(DRAFT_KEY).unwrap_or_default());
+    let draft_key = use_hook(|| format!("bnc.shared.countDraft.{}",ctx.api.session.peek().as_ref().map(|s|s.user_id.as_str()).unwrap_or("")));
+    let mut draft = use_signal(|| local::load::<Draft>(&draft_key).unwrap_or_default());
+    let mut error = use_signal(|| None::<String>);
     let mut query = use_signal(String::new);
     let mut confirm_clear = use_signal(|| false);
     let d = ctx.data.read();
     let items: Vec<&Item> = d.items.iter().filter(|i| !i.archived).collect();
-    let entered: Vec<(String, f64)> = {
+    let ready = d.stock_ready;
+    let entered: Vec<(String, f64, f64)> = {
         let dr = draft.read();
         items
             .iter()
             .filter_map(|i| {
-                let (p, l) = dr.get(&i.id)?;
-                amount_from(i, p, l).filter(|v| *v >= 0.0).map(|v| (i.id.clone(), v))
+                let c = dr.get(&i.id)?;
+                amount_from(i, &c.packs, &c.loose).filter(|v| *v >= 0.0).map(|v| (i.id.clone(), v, c.expected))
             })
             .collect()
     };
@@ -48,22 +56,36 @@ pub fn CountPage() -> Element {
     let n = entered.len();
     let has_draft = !draft.read().is_empty();
 
+    let save_key = draft_key.clone();
+    let clear_key = draft_key.clone();
     let save = move |_| {
-        let entries = entered.clone();
-        for (id, qty) in &entries {
-            ctx.add_move(id, Kind::Count, *qty, None, "Stocktake".into());
+        error.set(None);
+        let mut sent = 0usize;
+        for (id, qty, expected) in &entered {
+            match ctx.add_move(id, Kind::Count, *qty, None, "Stocktake".into(), Some(*expected)) {
+                Ok(()) => {
+                    draft.write().remove(id);
+                    sent += 1;
+                }
+                Err(e) => error.set(Some(e)),
+            }
         }
-        draft.set(Draft::new());
-        local::remove(DRAFT_KEY);
-        ctx.toast(format!("Saved {} {}", entries.len(), if entries.len() == 1 { "count" } else { "counts" }));
+        local::save(&save_key, &*draft.peek());
+        if sent > 0 { ctx.toast(format!("Queued {sent} count(s)")); }
     };
 
     rsx! {
         PageHead { title: "Count" }
+        if !ready {
+            p { class: "card hint", "You can draft a count here. Sending counts to shared stock opens after the POS sync update." }
+        }
+        if let Some(msg) = error() {
+            p { class: "error-text", role: "alert", "{msg} Unsent counts are kept below." }
+        }
         if total == 0 {
             div { class: "card empty",
                 p { class: "muted", "Add items first, then count them here all at once." }
-                Link { class: "btn primary", to: Route::NewItemPage {}, "Add an item" }
+                if ready { Link { class: "btn primary", to: Route::NewItemPage {}, "Add an item" } }
             }
         } else {
             p { class: "hint",
@@ -82,7 +104,7 @@ pub fn CountPage() -> Element {
                     h2 { class: "group-title", "{name}" }
                     div { class: "list card",
                         for (item, expected) in rows {
-                            CountRow { key: "{item.id}", item, expected, draft }
+                            CountRow { key: "{item.id}", item, expected, draft, draft_key: draft_key.clone() }
                         }
                     }
                 }
@@ -95,7 +117,7 @@ pub fn CountPage() -> Element {
                             class: "btn bad-btn",
                             onclick: move |_| {
                                 draft.set(Draft::new());
-                                local::remove(DRAFT_KEY);
+                                local::remove(&clear_key);
                                 confirm_clear.set(false);
                             },
                             "Clear all"
@@ -105,16 +127,20 @@ pub fn CountPage() -> Element {
                         button { class: "btn", onclick: move |_| confirm_clear.set(true), "Clear" }
                     }
                 }
-                button { class: "btn primary", disabled: n == 0, onclick: save, "Save counts" }
+                button { class: "btn primary", disabled: n == 0 || !ready, onclick: save, "Save counts" }
             }
         }
     }
 }
 
 #[component]
-fn CountRow(item: Item, expected: f64, draft: Signal<Draft>) -> Element {
+fn CountRow(item: Item, expected: f64, draft: Signal<Draft>, draft_key: String) -> Element {
     let mut draft = draft;
-    let (packs, loose) = draft.read().get(&item.id).cloned().unwrap_or_default();
+    let start = draft.read().get(&item.id).cloned().unwrap_or(CountDraft {
+        packs: String::new(), loose: String::new(), expected,
+    });
+    let stale = (start.expected - expected).abs() > 1e-9;
+    let CountDraft { packs, loose, .. } = start;
     let qty = amount_from(&item, &packs, &loose);
     let expected_text = item.amount_text(expected);
     let diff = qty.map(|q| {
@@ -129,27 +155,27 @@ fn CountRow(item: Item, expected: f64, draft: Signal<Draft>) -> Element {
     };
     let id_p = item.id.clone();
     let id_l = item.id.clone();
+    let id_reset = item.id.clone();
+    let key_p = draft_key.clone();
+    let key_l = draft_key.clone();
+    let empty = move || CountDraft { packs: String::new(), loose: String::new(), expected };
     let mut set_packs = move |v: String| {
         {
             let mut dr = draft.write();
-            let entry = dr.entry(id_p.clone()).or_default();
-            entry.0 = v;
-            if entry.0.trim().is_empty() && entry.1.trim().is_empty() {
-                dr.remove(&id_p);
-            }
+            let entry = dr.entry(id_p.clone()).or_insert_with(empty);
+            entry.packs = v;
+            if entry.packs.trim().is_empty() && entry.loose.trim().is_empty() { dr.remove(&id_p); }
         }
-        local::save(DRAFT_KEY, &*draft.peek());
+        local::save(&key_p, &*draft.peek());
     };
     let mut set_loose = move |v: String| {
         {
             let mut dr = draft.write();
-            let entry = dr.entry(id_l.clone()).or_default();
-            entry.1 = v;
-            if entry.0.trim().is_empty() && entry.1.trim().is_empty() {
-                dr.remove(&id_l);
-            }
+            let entry = dr.entry(id_l.clone()).or_insert_with(empty);
+            entry.loose = v;
+            if entry.packs.trim().is_empty() && entry.loose.trim().is_empty() { dr.remove(&id_l); }
         }
-        local::save(DRAFT_KEY, &*draft.peek());
+        local::save(&key_l, &*draft.peek());
     };
     let pack_word = costing::fmt::plural(&item.pack_label, 2.0);
     rsx! {
@@ -157,7 +183,13 @@ fn CountRow(item: Item, expected: f64, draft: Signal<Draft>) -> Element {
             div { class: "row-main",
                 Link { class: "row-title", to: Route::ItemPage { id: item.id.clone() }, "{item.name}" }
                 span { class: "row-sub", "Expected {expected_text}" }
-                if !diff_text.is_empty() {
+                if stale {
+                    span { class: "row-sub warn-text", "POS stock changed. Recount this item." }
+                    button { class: "btn link", onclick: move |_| {
+                        draft.write().remove(&id_reset);
+                        local::save(&draft_key, &*draft.peek());
+                    }, "Reset count" }
+                } else if !diff_text.is_empty() {
                     span { class: "row-sub {diff_class}", "{diff_text}" }
                 }
             }

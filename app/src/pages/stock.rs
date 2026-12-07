@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use dioxus::prelude::*;
 
-use crate::data::{Ctx, Data, Pending};
+use crate::data::{Ctx, Data};
 use crate::local;
 use crate::model::Item;
 use crate::ui::{Icon, PageHead};
@@ -26,7 +26,7 @@ fn row(d: &Data, item: &Item, waiting: &HashSet<String>) -> Row {
     let mut sub = match level.counted {
         Some((_, at)) => format!("Counted {}", local::ago(at)),
         None if d.moves.iter().any(|m| m.item_id == item.id && !m.voided) => "Not counted yet".into(),
-        None => "Nothing entered yet".into(),
+        None => "From POS".into(),
     };
     if let Some(c) = d.unit_cost(&item.id) {
         let per = if item.has_packs() {
@@ -55,15 +55,8 @@ pub fn StockPage() -> Element {
     let mut query = use_signal(String::new);
     let mut show_archived = use_signal(|| false);
     let d = ctx.data.read();
-    let waiting: HashSet<String> = ctx
-        .outbox
-        .read()
-        .iter()
-        .filter_map(|p| match p {
-            Pending::Add(r) => Some(r.item_id.clone()),
-            Pending::Void(_) => None,
-        })
-        .collect();
+    let waiting: HashSet<String> = ctx.outbox.read().iter().map(|p| p.item_id().to_owned()).collect();
+    let ready = d.stock_ready;
     let q = query().trim().to_lowercase();
     let archived_count = d.items.iter().filter(|i| i.archived).count();
     let matches = |i: &&Item| {
@@ -88,10 +81,15 @@ pub fn StockPage() -> Element {
 
     rsx! {
         PageHead { title: "Stock",
-            Link { class: "btn primary small-btn", to: Route::NewItemPage {},
-                Icon { name: "plus" }
-                span { "Add item" }
+            if ready {
+                Link { class: "btn primary small-btn", to: Route::NewItemPage {},
+                    Icon { name: "plus" }
+                    span { "Add item" }
+                }
             }
+        }
+        if !ready {
+            p { class: "card hint", "Showing shared POS stock. Quantity changes in this app will open after the POS sync update." }
         }
         if empty {
             div { class: "card empty",
@@ -99,7 +97,7 @@ pub fn StockPage() -> Element {
                 p { class: "muted",
                     "Add the things the shop keeps on the shelf: milk, coffee beans, syrups, cups, fries. Each item gets its own page where you enter what you bought, what you counted, and what was used or spoiled."
                 }
-                Link { class: "btn primary", to: Route::NewItemPage {}, "Add the first item" }
+                if ready { Link { class: "btn primary", to: Route::NewItemPage {}, "Add the first item" } }
             }
         } else {
             label { class: "search",

@@ -33,9 +33,9 @@ pub struct Item {
     /// Warn when the amount is at or below this.
     #[serde(default)]
     pub low_at: Option<f64>,
-    /// Take POS sales off the amount between counts, using the recipes.
+    /// The last amount sent by the POS database, not a sum of this app's history.
     #[serde(default)]
-    pub use_sales: bool,
+    pub current_stock: f64,
     #[serde(default)]
     pub archived: bool,
 }
@@ -55,6 +55,10 @@ impl Item {
 pub struct MoveRow {
     pub id: String,
     pub item_id: String,
+    #[serde(default)]
+    pub item_name: String,
+    #[serde(default)]
+    pub unit: String,
     /// bought, count, used or spoiled.
     pub kind: String,
     pub qty: f64,
@@ -77,48 +81,66 @@ impl MoveRow {
     }
 }
 
-/// A recipe: what one serving of a menu item (one size, one flavor or all of them) or of an
-/// extra uses.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Recipe {
+#[derive(Deserialize)]
+pub struct PosStockRow {
     pub id: String,
-    /// "product" or "extra".
-    pub kind: String,
-    #[serde(default)]
-    pub name: String,
-    /// The POS menu item. None for a new menu idea, or an extra that fits every item.
-    #[serde(default)]
-    pub pos_item_id: Option<String>,
-    /// The POS size id. Empty means any size.
-    #[serde(default)]
-    pub size: String,
-    /// Empty means any flavor.
-    #[serde(default)]
-    pub flavor: String,
-    /// The selling price, for a menu idea that isn't on the POS yet.
-    #[serde(default)]
-    pub price: Option<f64>,
-    #[serde(default)]
-    pub wastage_pct: f64,
-    #[serde(default)]
+    pub item_name: String,
+    pub unit: String,
+    pub current_stock: f64,
+    pub reorder_threshold: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ItemDetails {
+    pub id: String,
+    pub category: String,
+    pub pack_label: String,
+    pub pack_size: f64,
+    pub unit_cost: Option<f64>,
     pub archived: bool,
 }
 
-impl Recipe {
-    pub fn is_extra(&self) -> bool {
-        self.kind == "extra"
+impl From<&Item> for ItemDetails {
+    fn from(i: &Item) -> Self {
+        Self {
+            id: i.id.clone(), category: i.category.clone(), pack_label: i.pack_label.clone(),
+            pack_size: i.pack_size, unit_cost: i.unit_cost, archived: i.archived,
+        }
     }
+}
 
-    pub fn is_idea(&self) -> bool {
-        !self.is_extra() && self.pos_item_id.is_none()
+impl PosStockRow {
+    pub fn with_details(self, details: Option<ItemDetails>) -> Item {
+        let d = details.unwrap_or(ItemDetails { pack_size: 1.0, ..ItemDetails::default() });
+        Item {
+            id: self.id, name: self.item_name, unit: self.unit, current_stock: self.current_stock,
+            low_at: Some(self.reorder_threshold), category: d.category, pack_label: d.pack_label,
+            pack_size: d.pack_size, unit_cost: d.unit_cost, archived: d.archived,
+        }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct RecipeLine {
-    pub recipe_id: String,
-    pub item_id: String,
-    pub qty: f64,
+pub struct RecipeMapping {
+    pub id: String,
+    pub menu_item_id: String,
+    pub size_variant_name: Option<String>,
+    pub inventory_item_id: String,
+    /// Exact database decimal as text, used in compare-and-save.
+    pub qty: String,
+}
+
+impl RecipeMapping {
+    pub fn amount(&self) -> f64 {
+        self.qty.parse::<f64>().ok().filter(|q| q.is_finite() && *q > 0.0).unwrap_or(0.0)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AddOn {
+    pub category_id: String,
+    pub label: String,
+    pub price: f64,
 }
 
 /// A monthly fixed cost: rent, wages, electricity.
@@ -141,6 +163,9 @@ pub struct Settings {
     pub contingency_pct: f64,
     #[serde(default)]
     pub target_margin_pct: f64,
+    /// Shop-wide costing allowance. Does not alter POS deduction quantities.
+    #[serde(default)]
+    pub wastage_pct: f64,
     #[serde(default)]
     pub open_days: i32,
     /// A one-time spend to pay back from profit (renovation, a new machine).
@@ -155,6 +180,7 @@ impl Default for Settings {
             sales_tax_pct: 0.0,
             contingency_pct: 5.0,
             target_margin_pct: 65.0,
+            wastage_pct: 0.0,
             open_days: 26,
             setup_cost: 0.0,
         }
@@ -235,6 +261,7 @@ pub struct MenuItem {
     pub id: String,
     pub name: String,
     pub category: String,
+    pub category_id: String,
     pub flavors: Vec<String>,
     pub sizes: Vec<Size>,
     pub available: bool,
@@ -263,10 +290,11 @@ impl MenuItem {
             id: row.id,
             name: row.name,
             category,
+            category_id: row.category_id.unwrap_or_default(),
             flavors: row
                 .flavors
                 .unwrap_or_default()
-                .split('|')
+                .split(['|', ','])
                 .map(str::trim)
                 .filter(|f| !f.is_empty())
                 .map(String::from)
@@ -293,6 +321,7 @@ impl MenuItem {
 pub struct SaleLine {
     pub item_id: String,
     pub variant_id: String,
+    pub variant_name: String,
     pub flavor: Option<String>,
     pub qty: f64,
     pub total: f64,
@@ -304,6 +333,8 @@ pub struct SaleRow {
     pub item_id: String,
     #[serde(default)]
     pub variant_id: Option<String>,
+    #[serde(default)]
+    pub variant_name: String,
     #[serde(default)]
     pub flavor: Option<String>,
     pub quantity: f64,
@@ -322,22 +353,11 @@ impl From<SaleRow> for SaleLine {
         SaleLine {
             item_id: r.item_id,
             variant_id: r.variant_id.unwrap_or_default(),
+            variant_name: r.variant_name,
             flavor: r.flavor,
             qty: r.quantity,
             total: r.total_price,
             at: r.orders.timestamp,
-        }
-    }
-}
-
-impl SaleLine {
-    pub fn sold(&self) -> costing::sales::Sold {
-        costing::sales::Sold {
-            item_id: self.item_id.clone(),
-            variant_id: self.variant_id.clone(),
-            flavor: self.flavor.clone(),
-            qty: self.qty,
-            at: self.at,
         }
     }
 }

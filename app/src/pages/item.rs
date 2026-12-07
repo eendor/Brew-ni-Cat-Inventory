@@ -20,7 +20,8 @@ pub fn ItemPage(id: String) -> Element {
         };
     };
     let level = d.level(&id);
-    let moves: Vec<MoveRow> = d.moves.iter().filter(|m| m.item_id == id).cloned().collect();
+    let ready = d.stock_ready;
+    let moves: Vec<MoveRow> = ctx.visible_moves().into_iter().filter(|m| m.item_id == id).collect();
     let subtitle = if item.category.is_empty() { String::new() } else { item.category.clone() };
     drop(d);
     rsx! {
@@ -30,7 +31,11 @@ pub fn ItemPage(id: String) -> Element {
             }
         }
         LevelCard { item: item.clone(), level }
-        EntryForm { item: item.clone(), level }
+        if ready && !item.archived {
+            EntryForm { key: "{item.id}", item: item.clone(), level }
+        } else if !ready {
+            p { class: "card hint", "Amounts come from the POS. Purchases, counts and adjustments open here after the POS sync update." }
+        }
         section { class: "group",
             h2 { class: "group-title", "History" }
             if moves.is_empty() {
@@ -60,19 +65,6 @@ fn LevelCard(item: Item, level: Level) -> Element {
     let low_at = item.low_at.map(|v| item.amount_text(v)).unwrap_or_default();
     let negative = level.amount < -1e-9;
     let counted = level.counted.map(|(qty, at)| (item.amount_text(qty), local::day_clock(at)));
-    let mut changes: Vec<(String, String)> = Vec::new();
-    if level.bought > 0.0 {
-        changes.push(("+ Bought".into(), item.amount_text(level.bought)));
-    }
-    if level.used > 0.0 {
-        changes.push(("− Used".into(), item.amount_text(level.used)));
-    }
-    if level.spoiled > 0.0 {
-        changes.push(("− Spoiled".into(), item.amount_text(level.spoiled)));
-    }
-    if level.sold > 0.0 {
-        changes.push(("− Sold (from recipes)".into(), item.amount_text(level.sold)));
-    }
     let unit_cost = d.unit_cost(&item.id);
     let bought_price = d
         .moves
@@ -88,10 +80,6 @@ fn LevelCard(item: Item, level: Level) -> Element {
             t
         }
         None => "No price yet. Enter the price paid when you add a purchase.".into(),
-    };
-    let missed_sales = match (item.use_sales, d.sales_from, level.counted) {
-        (true, Some(from), Some((_, at))) if at < from => Some(local::day(from)),
-        _ => None,
     };
     drop(d);
     rsx! {
@@ -109,17 +97,11 @@ fn LevelCard(item: Item, level: Level) -> Element {
             }
             div { class: "facts",
                 div { class: "fact",
-                    span { "Last count" }
+                    span { "Last count recorded here" }
                     if let Some((qty, when)) = counted {
                         span { "{qty} · {when}" }
                     } else {
                         span { class: "muted", "Not counted yet. Use Count to set what's on the shelf." }
-                    }
-                }
-                for (label, value) in changes {
-                    div { class: "fact", key: "{label}",
-                        span { "{label}" }
-                        span { "{value}" }
                     }
                 }
                 div { class: "fact",
@@ -127,12 +109,7 @@ fn LevelCard(item: Item, level: Level) -> Element {
                     span { "{cost_text}" }
                 }
             }
-            if item.use_sales {
-                p { class: "hint", "POS sales are taken off this amount using the recipes." }
-            }
-            if let Some(from) = missed_sales {
-                p { class: "hint warn-text", "Sales before {from} aren't included. Count it to start fresh." }
-            }
+            p { class: "hint", "Last synced POS amount. Queued entries change it only after the server confirms them." }
         }
     }
 }
@@ -168,6 +145,7 @@ fn note_hint(k: Kind) -> &'static str {
 fn EntryForm(item: Item, level: Level) -> Element {
     let ctx = use_context::<Ctx>();
     let mut kind = use_signal(|| Kind::Bought);
+    let mut count_base = use_signal(|| level.amount);
     let mut packs = use_signal(String::new);
     let mut loose = use_signal(String::new);
     let mut price = use_signal(String::new);
@@ -226,8 +204,12 @@ fn EntryForm(item: Item, level: Level) -> Element {
             error.set(Some("The price isn't a number.".into()));
             return;
         }
-        ctx.add_move(&id, k, q, cost.filter(|c| *c > 0.0), note().trim().to_string());
-        ctx.toast(format!("{} {}", k.label(), item_for_save.amount_text(q)));
+        if let Err(msg) = ctx.add_move(&id, k, q, cost.filter(|c| *c > 0.0), note().trim().to_string(),
+            (k == Kind::Count).then_some(count_base())) {
+            error.set(Some(msg));
+            return;
+        }
+        ctx.toast(format!("Queued: {} {}", k.label(), item_for_save.amount_text(q)));
         packs.set(String::new());
         loose.set(String::new());
         price.set(String::new());
@@ -245,7 +227,12 @@ fn EntryForm(item: Item, level: Level) -> Element {
                         role: "tab",
                         class: if each == k { "seg on" } else { "seg" },
                         onclick: move |_| {
-                            kind.set(each);
+                            if each != kind() {
+                                if each == Kind::Count { count_base.set(level.amount); }
+                                kind.set(each);
+                                packs.set(String::new());
+                                loose.set(String::new());
+                            }
                             error.set(None);
                         },
                         if each == Kind::Count { "Count" } else { "{each.label()}" }
@@ -253,6 +240,15 @@ fn EntryForm(item: Item, level: Level) -> Element {
                 }
             }
             p { class: "hint", "{kind_help(k)}" }
+            if k == Kind::Count && (count_base() - level.amount).abs() > 1e-9 {
+                p { class: "warn-text", "The POS amount changed. Refresh the count before saving." }
+                button { r#type: "button", class: "btn", onclick: move |_| {
+                    count_base.set(level.amount);
+                    packs.set(String::new());
+                    loose.set(String::new());
+                    error.set(None);
+                }, "Start a fresh count" }
+            }
             AmountInput { item: item.clone(), packs, loose }
             if k == Kind::Bought {
                 label { class: "field",
@@ -318,7 +314,7 @@ fn ItemForm(item: Option<Item>) -> Element {
         pack_size: 1.0,
         unit_cost: None,
         low_at: None,
-        use_sales: false,
+        current_stock: 0.0,
         archived: false,
     });
     let id = use_signal(|| start.id.clone());
@@ -338,7 +334,7 @@ fn ItemForm(item: Option<Item>) -> Element {
     let low_loose = use_signal(|| low_l);
     let start_packs = use_signal(String::new);
     let start_loose = use_signal(String::new);
-    let mut use_sales = use_signal(|| start.use_sales);
+    let ready = ctx.data.read().stock_ready;
     let mut archived = use_signal(|| start.archived);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -357,15 +353,14 @@ fn ItemForm(item: Option<Item>) -> Element {
             pack_size: size,
             unit_cost: None,
             low_at: None,
-            use_sales: use_sales(),
+            current_stock: start.current_stock,
             archived: archived(),
         };
         let paid = parse_num(&price()).filter(|p| *p > 0.0);
         it.unit_cost = paid.map(|p| if it.has_packs() { p / it.pack_size } else { p });
-        it.low_at = amount_from(&it, &low_packs(), &low_loose());
+        it.low_at = if ready { Some(amount_from(&it, &low_packs(), &low_loose()).unwrap_or(0.0)) } else { start.low_at };
         it
     };
-    let unit_changed = !is_new && item.as_ref().is_some_and(|old| old.unit != draft.unit);
     let price_label = if draft.has_packs() {
         format!("Price for 1 {} (optional)", draft.pack_label)
     } else {
@@ -383,12 +378,14 @@ fn ItemForm(item: Option<Item>) -> Element {
     drop(d);
 
     let to_save = draft.clone();
+    let original = item.clone();
     let save = move |e: FormEvent| {
         e.prevent_default();
         if busy() {
             return;
         }
         let item = to_save.clone();
+        let original = original.clone();
         if item.name.is_empty() {
             error.set(Some("Give the item a name.".into()));
             return;
@@ -414,12 +411,9 @@ fn ItemForm(item: Option<Item>) -> Element {
         error.set(None);
         spawn(async move {
             let id = item.id.clone();
-            match ctx.save_item(item, is_new).await {
+            match ctx.save_item(&item, original.as_ref(), starting).await {
                 Ok(()) => {
                     busy.set(false);
-                    if let Some(q) = starting {
-                        ctx.add_move(&id, Kind::Count, q, None, "Starting amount".into());
-                    }
                     ctx.toast(if is_new { "Item added" } else { "Details saved" });
                     if is_new {
                         nav.replace(Route::ItemPage { id });
@@ -441,6 +435,7 @@ fn ItemForm(item: Option<Item>) -> Element {
                     r#type: "text",
                     placeholder: "Fresh milk",
                     autofocus: is_new,
+                    disabled: !ready,
                     value: "{name}",
                     oninput: move |e| name.set(e.value()),
                 }
@@ -467,6 +462,7 @@ fn ItemForm(item: Option<Item>) -> Element {
                     list: "units",
                     placeholder: "g",
                     value: "{unit}",
+                    disabled: !is_new || !ready,
                     oninput: move |e| unit.set(e.value()),
                 }
                 datalist { id: "units",
@@ -476,11 +472,6 @@ fn ItemForm(item: Option<Item>) -> Element {
                 }
                 span { class: "hint",
                     "The smallest amount the recipes use: g for powders and beans, mL for liquids, pc for cups, lids and eggs."
-                }
-            }
-            if unit_changed {
-                p { class: "warn-text small",
-                    "Amounts already entered stay as they are. Changing the unit doesn't convert them."
                 }
             }
             div { class: "field-row",
@@ -524,29 +515,19 @@ fn ItemForm(item: Option<Item>) -> Element {
                 }
                 span { class: "hint", "Used for costs until a purchase with a price is entered." }
             }
-            div { class: "field",
-                span { "Warn me when it's down to (optional)" }
-                AmountInput { item: draft.clone(), packs: low_packs, loose: low_loose }
+            if ready {
+                div { class: "field",
+                    span { "POS warning amount" }
+                    AmountInput { item: draft.clone(), packs: low_packs, loose: low_loose }
+                }
+            } else {
+                p { class: "hint", "The name, unit and warning amount come from the POS. Pack and costing details can still be edited here." }
             }
-            if is_new {
+            if is_new && ready {
                 div { class: "field",
                     span { "On the shelf now (optional)" }
                     AmountInput { item: draft.clone(), packs: start_packs, loose: start_loose }
-                    span { class: "hint", "Saved as the first count." }
-                }
-            }
-            label { class: "check",
-                input {
-                    r#type: "checkbox",
-                    checked: use_sales(),
-                    onchange: move |e| use_sales.set(e.checked()),
-                }
-                span {
-                    strong { "Take POS sales off the amount" }
-                    br {}
-                    span { class: "hint",
-                        "For things the recipes cover, like milk and cups. Leave it off for things you only count."
-                    }
+                    span { class: "hint", "This is the starting amount on both apps." }
                 }
             }
             if !is_new {
@@ -566,7 +547,7 @@ fn ItemForm(item: Option<Item>) -> Element {
             if let Some(msg) = error() {
                 p { class: "error-text", role: "alert", "{msg}" }
             }
-            button { class: "btn primary wide", r#type: "submit", disabled: busy(),
+            button { class: "btn primary wide", r#type: "submit", disabled: busy() || (is_new && !ready),
                 if busy() { "Saving…" } else if is_new { "Add item" } else { "Save details" }
             }
         }

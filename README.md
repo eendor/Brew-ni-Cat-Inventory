@@ -1,6 +1,6 @@
 # Brew ni Cat Stock
 
-Stock counts, recipes and costing for the shop. I built it for the owner, separate from the POS app and from Connect. It reads the POS menu and sales from the shop's database but never changes them.
+Stock counts, recipes and costing for the shop. I built it for the owner as its own app and repository. It shares one Supabase database with the POS and Connect: there isn't a second copy of the pantry, recipes, or menu.
 
 It is a web app written in Rust with Dioxus, so one build runs on the owner's MacBook, iPhone, the shop's Android tablet and a Windows laptop. Nothing goes through an app store.
 
@@ -21,21 +21,20 @@ Use a staff account: a Supabase Auth account with `app_metadata.role` set to `st
 
 ## What it does
 
-Everything is entered by hand first. POS sales only take stock off an item when "Take POS sales off the amount" is on for it, which is for things the recipes cover, like milk and cups.
+- **Stock:** the POS amount on hand, shown in packs and loose units. The POS deducts sales; this app never subtracts them a second time. Pack size, fallback price and stock-list organization are extra details kept here.
+- **Purchases, counts, use and spoilage:** once shared quantity writes are enabled, each entry changes the same POS ingredient and leaves a receipt in History. Undo is recorded; it won't change a later physical count.
+- **Count:** draft a stocktake even offline. Shared counts are checked against the amount when the draft started. If another device changed it, verify the shelf again rather than overwriting the new amount.
+- **Recipes & menu:** edit the POS's base, size, flavor, combination or add-on mappings, or mark an item sold out or available. A combo uses the recipes of the foods and drinks it contains. Add new menu products in the POS editor; they'll appear here after sync.
+- **Money:** the month's POS sales, including completed Connect orders, serving costs, fixed costs, profit estimates, break-even and payback. Ingredient costs use today's recipes and prices, so figures aren't historical accounting totals.
 
-- **Stock:** every item with what should be on the shelf, in packs and loose units. Items at or under their warning amount are marked.
-- **An item:** record bought (with the price paid), counted, used or spoiled. Every entry stays in the history. A mistake is voided, not deleted.
-- **Count:** a stocktake of many items at once. It shows the difference from what the app expected.
-- **History:** all entries, newest first.
-- **Recipes:** what one serving uses, per POS item, size and flavor. A flavor can have its own recipe; otherwise "All flavors" covers it. Extras (add-ons the POS writes on a line) and new menu ideas (rice meals, pizza, new drinks) have recipes too. The list shows what sold in the last 30 days with no recipe.
-- **Money:** the month's sales, what the sold items' ingredients cost, fixed costs, profit, break-even and payback. A price check works out the margin and a suggested price for any cost and price.
+Staff changes refresh open Stock screens through Supabase Realtime. A periodic refresh covers disconnects. Connect reads the same availability field; an older Android POS sees updates on its next sync. Unsent purchases, counts and adjustments are kept per staff account on the device and retried with the same operation ID. The displayed quantity remains the last synced POS amount until Supabase confirms the operation.
 
-Entries made offline are kept on the device and sent in order when it's back online.
+**Rollout:** quantity writes are staged but disabled in production while the installed Android POS versions still upload absolute snapshots. Shared stock, recipes, menu availability and costing don't need the quantity-write switch. See the [cutover checklist](docs/shared-stock-cutover.md) before enabling it.
 
 ## How the numbers work
 
 - **Price per unit** of an item: the newest purchase's price divided by its amount. Before any purchase has a price, the price typed on the item is used.
-- **Serving cost:** each ingredient's amount times its price per unit, added up, plus the recipe's wastage percentage.
+- **Serving cost:** each ingredient's amount times its price per unit, added up, plus the shop-wide wastage allowance.
 - **What the shop keeps from a price (net):** prices include VAT. A VAT-registered shop keeps price / 1.12. Otherwise the percentage tax setting comes off (3% keeps 97 of every 100).
 - **Profit and margin:** profit = net - cost; margin = profit / net.
 - **Suggested price:** the lowest whole-peso price whose margin reaches the target margin.
@@ -46,21 +45,19 @@ Entries made offline are kept on the device and sent in order when it's back onl
 
 ## Database
 
-The tables live in the shop's Supabase project beside the POS tables. Their names start with `inv_`:
-
 | Table | Holds |
 | --- | --- |
-| `inv_items` | Things on the shelf, their unit, pack size, warning amount |
-| `inv_moves` | Bought, counted, used and spoiled entries |
-| `inv_recipes`, `inv_recipe_lines` | Recipes and their ingredients |
-| `inv_costs` | Monthly fixed costs |
-| `inv_settings` | Tax, buffer, target margin, open days, one-time cost |
+| `inventory` | POS ingredients, current quantity, base units, warning amount |
+| `items`, `categories` | The shared menu and `items.is_available` |
+| `recipe_mappings` | POS ingredient deductions per menu item and target |
+| `orders`, `order_items` | Completed POS sales, including fulfilled Connect orders |
+| `inv_item_details` | Stock-only pack and fallback-cost details linked to `inventory` |
+| `inv_shared_moves` | Purchase, count, use and spoilage receipts |
+| `inv_costs`, `inv_settings` | Fixed costs and costing settings |
 
-Only staff can read or change them. Entries can be added and voided, never edited or deleted. `inv_save_recipe` saves a recipe and its lines in one step.
+Stock and costs are staff-only. The existing public menu read is unchanged. Staff writes through RPCs use stable operation IDs, lock the ingredient row for each change, and reject stale counts. Recipes check the exact previous target before replacing its lines. Legacy Android bulk uploads can't reverse explicitly managed recipe targets or sold-out changes. After cutover, Android sends explicit deltas and counts instead of re-uploading absolute inventory balances.
 
-The migration is `supabase/migrations/20261207120000_inventory_and_costing.sql` and its undo is `supabase/rollbacks/20261207120000_inventory_and_costing.sql`. I apply it by hand, in one all-or-nothing request, only with an OK, since the database is the live shop's. I don't record it in Connect's migration history, because it belongs to this repo. To check whether it's applied: `select to_regclass('public.inv_items');`.
-
-Until it is applied, the app says the stock tables aren't in the database yet.
+The original `20261207120000_inventory_and_costing.sql` tables remain intact for the old app. The additive shared migrations are `20261207130000_shared_stock_operations.sql` and `20261207140000_link_stock_app_to_pos.sql`, with rollback files under `supabase/rollbacks`. Once used, keep the operation history; disable the write gate or roll forward rather than dropping it.
 
 ## Building
 
@@ -68,7 +65,7 @@ Until it is applied, the app says the stock tables aren't in the database yet.
 - The Supabase address and publishable key are read at build time from `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
 
 ```sh
-cargo test -p costing
+cargo test -p costing --locked
 cd app && dx serve --platform web
 cd app && dx bundle --platform web --release
 python3 scripts/stamp_sw.py target/dx/stock-app/release/web/public <build id>

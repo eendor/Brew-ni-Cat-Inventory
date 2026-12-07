@@ -18,9 +18,8 @@ pub fn HistoryPage() -> Element {
     let mut limit = use_signal(|| PAGE);
     let d = ctx.data.read();
     let q = query().trim().to_lowercase();
-    let wanted: Vec<&MoveRow> = d
-        .moves
-        .iter()
+    let visible = ctx.visible_moves();
+    let wanted: Vec<&MoveRow> = visible.iter()
         .filter(|m| filter().is_none_or(|k| m.kind() == Some(k)))
         .filter(|m| q.is_empty() || d.item_name(&m.item_id).to_lowercase().contains(&q))
         .collect();
@@ -37,7 +36,7 @@ pub fn HistoryPage() -> Element {
             rows.push(m.clone());
         }
     }
-    let empty = d.moves.is_empty();
+    let empty = visible.is_empty();
     drop(d);
     let rejected = ctx.rejected.read().clone();
 
@@ -130,14 +129,15 @@ fn MoveLine(row: MoveRow, show_item: bool) -> Element {
     let mut confirm = use_signal(|| false);
     let d = ctx.data.read();
     let item = d.item(&row.item_id).cloned();
+    let ready = d.stock_ready;
     let pending = ctx.outbox.read().iter().any(|p| p.move_id() == row.id);
     let label = row.kind().map_or("Entry", |k| k.label());
     let amount = match &item {
         Some(i) => i.amount_text(row.qty),
-        None => costing::fmt::num(row.qty),
+        None => format!("{} {}", costing::fmt::num(row.qty), row.unit),
     };
     let what = format!("{label} {amount}");
-    let title = if show_item { d.item_name(&row.item_id) } else { what.clone() };
+    let title = if show_item { item.as_ref().map(|i| i.name.clone()).unwrap_or_else(|| row.item_name.clone()) } else { what.clone() };
     let mut sub: Vec<String> = Vec::new();
     if show_item {
         sub.push(what);
@@ -158,7 +158,7 @@ fn MoveLine(row: MoveRow, show_item: bool) -> Element {
     rsx! {
         div { class: if row.voided { "row voided" } else { "row" },
             div { class: "row-main",
-                if show_item {
+                if show_item && item.is_some() {
                     Link { class: "row-title", to: Route::ItemPage { id: row.item_id.clone() }, "{title}" }
                 } else {
                     span { class: "row-title", "{title}" }
@@ -169,13 +169,15 @@ fn MoveLine(row: MoveRow, show_item: bool) -> Element {
                 }
                 if confirm() {
                     div { class: "confirm",
-                        span { "Undo this entry? It stays here, crossed out." }
+                        span { "Undo this entry? It stays in history. A later physical count is not changed." }
                         button {
                             class: "btn bad-btn",
                             onclick: move |_| {
                                 confirm.set(false);
-                                ctx.void_move(&id);
-                                ctx.toast("Entry undone");
+                                match ctx.void_move(&id) {
+                                    Ok(()) => ctx.toast("Undo queued"),
+                                    Err(msg) => ctx.toast(msg),
+                                }
                             },
                             "Undo entry"
                         }
@@ -186,7 +188,7 @@ fn MoveLine(row: MoveRow, show_item: bool) -> Element {
             div { class: "row-side",
                 if row.voided {
                     span { class: "badge", "Undone" }
-                } else if !confirm() {
+                } else if !confirm() && !pending && ready {
                     button { class: "btn link", onclick: move |_| confirm.set(true), "Undo" }
                 }
                 if pending {

@@ -36,9 +36,21 @@ jobs:
           key: costing
       - run: cargo test -p costing --locked
 
+  stock-database:
+    name: Shared stock database
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --no-save --package-lock=false --ignore-scripts @electric-sql/pglite@0.5.8
+      - run: node scripts/test_shared_stock.mjs
+
   web:
     name: Build and deploy
-    needs: costing
+    needs: [costing, stock-database]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

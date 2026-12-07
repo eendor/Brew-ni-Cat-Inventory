@@ -13,10 +13,12 @@ pub fn load<T: DeserializeOwned>(key: &str) -> Option<T> {
     serde_json::from_str(&text).ok()
 }
 
-/// Saves a value. A full storage (or a private window) just means it isn't kept.
-pub fn save<T: Serialize>(key: &str, value: &T) {
+/// True only if the browser actually retained the value.
+pub fn save<T: Serialize>(key: &str, value: &T) -> bool {
     if let (Some(s), Ok(text)) = (storage(), serde_json::to_string(value)) {
-        let _ = s.set_item(key, &text);
+        s.set_item(key, &text).is_ok()
+    } else {
+        false
     }
 }
 

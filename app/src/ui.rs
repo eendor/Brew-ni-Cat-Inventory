@@ -26,11 +26,15 @@ pub fn num_input(v: f64) -> String {
 pub fn amount_from(item: &Item, packs: &str, loose: &str) -> Option<f64> {
     let p = parse_num(packs);
     let l = parse_num(loose);
+    if (item.has_packs() && p.is_none() && !packs.trim().is_empty()) || (l.is_none() && !loose.trim().is_empty()) {
+        return None;
+    }
     if p.is_none() && l.is_none() {
         return None;
     }
     let pack_size = if item.has_packs() { item.pack_size } else { 1.0 };
-    Some(costing::stock::from_packs(p.unwrap_or(0.0), l.unwrap_or(0.0), pack_size))
+    let qty = costing::stock::from_packs(if item.has_packs() { p.unwrap_or(0.0) } else { 0.0 }, l.unwrap_or(0.0), pack_size);
+    qty.is_finite().then_some(qty)
 }
 
 /// Splits an amount for the two inputs.
@@ -140,6 +144,7 @@ pub fn TopBar() -> Element {
     let syncing = *ctx.syncing.read();
     let loading = *ctx.loading.read();
     let error = ctx.error.read().clone();
+    let live = *ctx.live.read();
     let loaded_at = ctx.data.read().loaded_at;
     let email = ctx.api.email();
     let status = match (&error, waiting, syncing) {
@@ -148,6 +153,7 @@ pub fn TopBar() -> Element {
         (_, n, _) if n > 0 => Some(("warn", format!("{n} waiting to send"))),
         (Some(crate::api::ApiError::Offline), _, _) => Some(("warn", format!("Offline · data from {}", local::clock(loaded_at)))),
         (Some(e), _, _) => Some(("bad", e.to_string())),
+        _ if live => Some(("", "Live".to_string())),
         _ => None,
     };
     rsx! {
