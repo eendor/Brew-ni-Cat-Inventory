@@ -70,11 +70,12 @@ jobs:
           dx bundle --platform web --release
       - name: Offline list and checks
         run: |
+          cp app/public/_headers "$OUT/_headers"
           python3 scripts/stamp_sw.py "$OUT" "${GITHUB_SHA::12}"
           test -f "$OUT/index.html"
-          test -f "$OUT/_headers"
           test -f "$OUT/manifest.webmanifest"
           ls "$OUT"/assets/*.wasm
+          head -c 240 "$OUT/sw.js"; echo
           du -sh "$OUT"
       - uses: actions/setup-node@v7
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

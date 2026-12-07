@@ -1,7 +1,8 @@
-// Keeps the app opening without internet. The build fills BUILD and PRECACHE
-// (scripts/stamp_sw.py); a new build gets a new cache and the old one is removed.
-const BUILD = 'dev';
-const PRECACHE = [];
+// Keeps the app opening without internet. The build adds a line in front of this file with
+// self.__BUILD and self.__PRECACHE (scripts/stamp_sw.py), since the bundler minifies it.
+// A new build gets a new cache and the old one is removed.
+const BUILD = self.__BUILD || 'dev';
+const PRECACHE = self.__PRECACHE || [];
 const CACHE = 'stock-' + BUILD;
 
 self.addEventListener('install', (event) => {
