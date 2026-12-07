@@ -38,3 +38,7 @@ Two Android installations can upload the same absolute quantity for different re
 The shared migrations were staged in production with approval. I verified the three guards, staff-only RPC grants and the new Realtime publication entries. The production quantity-write gate is **off**. No shop stock or menu rows were edited for testing. The [cutover checklist](shared-stock-cutover.md) covers release approval, the two devices and verification before activation.
 
 **Release update.** POS build 10154 was published to the shop's auto-update feed after verifying the APK signature and checksum. I armed the production quantity-write switch for the two known tills. The first report matched; the main till still needs to check in. The database will enable writes once both report matching quantities and no queued changes. No second release or manual switch is needed for a clean cutover.
+
+## 2026-12-08: Sales load again on Money and Recipes
+
+Since the shared-stock commit, the Money page's monthly report and the Recipes page's list of recently sold items without recipes couldn't load sales. When I reformatted the sales query, I lost the `\` line continuation inside the Rust string, which left nine spaces in the URL's `select=` list. Supabase refuses that with a 400 ("failed to parse select parameter"). I restored the continuation. A read-only request to the live database refuses the old query and accepts the new one.

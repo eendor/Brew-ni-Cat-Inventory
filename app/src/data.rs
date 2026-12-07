@@ -247,7 +247,8 @@ async fn fetch_all(api: Api) -> Result<Data, ApiError> {
 /// Fulfilled Connect sales already appear in orders/order_items. Do not also add online_orders.
 pub async fn fetch_sales(api: Api, from: i64, to: Option<i64>) -> Result<Vec<SaleLine>, ApiError> {
     let mut q = format!(
-        "select=item_id,variant_id,variant_name,flavor,quantity,total_price,orders!inner(timestamp)         &orders.is_voided=is.false&orders.status=eq.COMPLETED&orders.timestamp=gte.{from}"
+        "select=item_id,variant_id,variant_name,flavor,quantity,total_price,orders!inner(timestamp)\
+         &orders.is_voided=is.false&orders.status=eq.COMPLETED&orders.timestamp=gte.{from}"
     );
     if let Some(to) = to { q.push_str(&format!("&orders.timestamp=lt.{to}")); }
     q.push_str("&order=id.asc");
