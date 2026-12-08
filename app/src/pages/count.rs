@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::Ctx;
 use crate::local;
 use crate::model::Item;
-use crate::ui::{amount_from, focus_next, Icon, PageHead};
+use crate::ui::{self, amount_from, focus_next, PageHead};
 use crate::Route;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -25,7 +25,7 @@ pub fn CountPage() -> Element {
     let draft_key = use_hook(|| format!("bnc.shared.countDraft.{}",ctx.api.session.peek().as_ref().map(|s|s.user_id.as_str()).unwrap_or("")));
     let mut draft = use_signal(|| local::load::<Draft>(&draft_key).unwrap_or_default());
     let mut error = use_signal(|| None::<String>);
-    let mut query = use_signal(String::new);
+    let query = use_signal(String::new);
     let mut confirm_clear = use_signal(|| false);
     let d = ctx.data.read();
     let items: Vec<&Item> = d.items.iter().filter(|i| !i.archived).collect();
@@ -91,16 +91,7 @@ pub fn CountPage() -> Element {
             p { class: "hint",
                 "Count what's on the shelf and type it in. Skip anything you didn't count. What you type stays on this device until you save, and each count is dated when you save."
             }
-            label { class: "search",
-                Icon { name: "search" }
-                input {
-                    r#type: "search",
-                    placeholder: "Find an item",
-                    aria_label: "Find an item",
-                    value: "{query}",
-                    oninput: move |e| query.set(e.value()),
-                }
-            }
+            ui::SearchBox { label: "Find an item", query }
             for (_, (name, rows)) in groups {
                 section { class: "group", key: "{name}",
                     h2 { class: "group-title", "{name}" }

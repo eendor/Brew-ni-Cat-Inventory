@@ -422,6 +422,7 @@ impl Ctx {
         let n = toast.peek().as_ref().map_or(0, |(n, _)| n.wrapping_add(1));
         toast.set(Some((n, text.into())));
         dioxus::core::spawn_forever(async move {
+            // app.css fades the toast out over the end of these 2.6 s.
             TimeoutFuture::new(2_600).await;
             if toast.peek().as_ref().map(|(m, _)| *m) == Some(n) { toast.set(None); }
         });

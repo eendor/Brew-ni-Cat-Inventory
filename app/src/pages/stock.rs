@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use crate::data::{shelf_key, Ctx, Data};
 use crate::local;
 use crate::model::Item;
-use crate::ui::{Icon, PageHead};
+use crate::ui::{self, Icon, PageHead};
 use crate::Route;
 
 /// The POS dashboard's menu editor, where new dishes and drinks are added.
@@ -167,16 +167,7 @@ pub fn StockPage() -> Element {
                 if ready { Link { class: "btn primary", to: Route::NewItemPage {}, "Add the first item" } }
             }
         } else {
-            label { class: "search",
-                Icon { name: "search" }
-                input {
-                    r#type: "search",
-                    placeholder: "Find an item",
-                    aria_label: "Find an item",
-                    value: "{query}",
-                    oninput: move |e| query.set(e.value()),
-                }
-            }
+            ui::SearchBox { label: "Find an item", query }
             if !low.is_empty() {
                 section { class: "group",
                     h2 { class: "group-title warn-text", "Running low" }

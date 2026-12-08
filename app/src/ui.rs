@@ -140,11 +140,38 @@ pub fn Icon(name: String) -> Element {
     }
 }
 
+/// Light, dark or auto (follow the device), kept on this device. index.html reads it before
+/// the first paint.
+const THEME_KEY: &str = "bnc.theme";
+const THEMES: [(&str, &str); 3] = [("auto", "Auto"), ("light", "Light"), ("dark", "Dark")];
+
+fn saved_theme() -> String {
+    local::load::<String>(THEME_KEY).filter(|t| t == "light" || t == "dark").unwrap_or_else(|| "auto".into())
+}
+
+/// Keeps the choice and switches the colours with a short cross-fade (index.html).
+fn apply_theme(theme: &str) {
+    if theme == "auto" {
+        local::remove(THEME_KEY);
+    } else {
+        local::save(THEME_KEY, &theme);
+    }
+    let _ = document::eval(&format!("window.__theme && window.__theme('{theme}', true)"));
+}
+
+/// Scrolls back to the top, smoothly unless the device asks for less motion.
+pub fn scroll_to_top() {
+    let _ = document::eval(
+        "window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })",
+    );
+}
+
 /// The bar at the top: sync state, refresh and the account menu.
 #[component]
 pub fn TopBar() -> Element {
     let ctx = use_context::<Ctx>();
     let mut menu = use_signal(|| false);
+    let mut theme = use_signal(saved_theme);
     let mut account_btn = use_signal(|| None::<std::rc::Rc<MountedData>>);
     // Going to another page closes the account menu.
     let route = use_route::<crate::Route>();
@@ -166,9 +193,10 @@ pub fn TopBar() -> Element {
         (_, n, _) if n > 0 => Some(("warn", format!("{n} waiting to send"))),
         (Some(crate::api::ApiError::Offline), _, _) => Some(("warn", format!("Offline · data from {}", local::clock(loaded_at)))),
         (Some(e), _, _) => Some(("bad", e.to_string())),
-        _ if live => Some(("", "Live".to_string())),
+        _ if live => Some(("live", "Live".to_string())),
         _ => None,
     };
+    let theme_at = THEMES.iter().position(|(t, _)| *t == theme()).unwrap_or(0);
     rsx! {
         header {
             class: if menu() { "topbar menu-open" } else { "topbar" },
@@ -187,8 +215,9 @@ pub fn TopBar() -> Element {
                 span { "Stock" }
             }
             div { class: "status", aria_live: "polite",
-                if let Some((tone, text)) = status {
-                    span { class: "pill {tone}", title: "{text}", "{text}" }
+                // Keyed by its words, so a new status fades in.
+                for (tone, text) in status {
+                    span { key: "{tone}:{text}", class: "pill {tone}", title: "{text}", "{text}" }
                 }
             }
             button {
@@ -227,6 +256,31 @@ pub fn TopBar() -> Element {
                             "{waiting} entries haven't been sent yet. They stay on this device and send after you sign in again."
                         }
                     }
+                    div { class: "menu-group",
+                        p { class: "group-title", id: "theme-label", "Appearance" }
+                        div {
+                            class: "segmented",
+                            role: "group",
+                            "aria-labelledby": "theme-label",
+                            style: "--n: {THEMES.len()}; --i: {theme_at}",
+                            for (value, label) in THEMES {
+                                button {
+                                    key: "{value}",
+                                    r#type: "button",
+                                    class: if theme() == value { "seg on" } else { "seg" },
+                                    aria_pressed: if theme() == value { "true" } else { "false" },
+                                    onclick: move |_| {
+                                        if theme() != value {
+                                            theme.set(value.to_string());
+                                            apply_theme(value);
+                                        }
+                                    },
+                                    "{label}"
+                                }
+                            }
+                        }
+                        p { class: "hint", "Auto follows this device's light or dark setting." }
+                    }
                     button {
                         class: "btn wide",
                         onclick: move |_| {
@@ -241,14 +295,43 @@ pub fn TopBar() -> Element {
     }
 }
 
-/// The message at the bottom after a save.
+/// The message at the bottom after a save. The region stays on the page so screen readers
+/// read each new message; each message is keyed so its animation starts over.
 #[component]
 pub fn Toast() -> Element {
     let ctx = use_context::<Ctx>();
     let toast = ctx.toast.read().clone();
     rsx! {
-        if let Some((_, text)) = toast {
-            div { class: "toast", role: "status", "{text}" }
+        div { class: "toast-region", role: "status",
+            for (id, text) in toast {
+                div { key: "{id}", class: "toast", "{text}" }
+            }
+        }
+    }
+}
+
+/// The search box over a list. On a computer, "/" jumps to it (index.html) and a key hint shows
+/// until it's in use.
+#[component]
+pub fn SearchBox(label: String, query: Signal<String>, on_input: Option<EventHandler<()>>) -> Element {
+    let mut query = query;
+    rsx! {
+        label { class: "search",
+            Icon { name: "search" }
+            input {
+                r#type: "search",
+                placeholder: "{label}",
+                aria_label: "{label}",
+                "aria-keyshortcuts": "/",
+                value: "{query}",
+                oninput: move |e| {
+                    query.set(e.value());
+                    if let Some(f) = on_input {
+                        f.call(());
+                    }
+                },
+            }
+            kbd { class: "key", "aria-hidden": "true", "/" }
         }
     }
 }

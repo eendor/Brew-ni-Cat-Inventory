@@ -82,13 +82,19 @@ fn Shell() -> Element {
     let current = tab_of(&route);
     let loaded = *ctx.loaded.read();
     let error = ctx.error.read().clone();
+    // Each tab with whether its list is the page open now: tapping that one again scrolls back
+    // to the top instead of opening it a second time.
     let tabs = [
         (Route::StockPage {}, "stock", "Stock"),
         (Route::CountPage {}, "count", "Count"),
         (Route::RecipesPage {}, "recipes", "Recipes"),
         (Route::MoneyPage {}, "money", "Money"),
         (Route::HistoryPage {}, "history", "History"),
-    ];
+    ]
+    .map(|(to, icon, label)| (route == to, to, icon, label));
+    // Where the tab lens sits (app.css), or no lens on a page outside the tabs.
+    let on_tab = current < tabs.len();
+    let lens = if on_tab { format!("--i: {current}") } else { String::new() };
     rsx! {
         div { class: "shell",
             ui::TopBar {}
@@ -105,11 +111,20 @@ fn Shell() -> Element {
                     ui::Spinner { text: "Loading the stock…" }
                 }
             }
-            nav { class: "tabs", aria_label: "Sections",
-                for (i, (to, icon, label)) in tabs.into_iter().enumerate() {
+            nav {
+                class: if on_tab { "tabs" } else { "tabs none" },
+                style: "{lens}",
+                aria_label: "Sections",
+                for (i, (here, to, icon, label)) in tabs.into_iter().enumerate() {
                     Link {
                         key: "{label}",
                         class: if i == current { "tab on" } else { "tab" },
+                        onclick_only: here,
+                        onclick: move |_| {
+                            if here {
+                                ui::scroll_to_top();
+                            }
+                        },
                         to,
                         Icon { name: icon }
                         span { "{label}" }

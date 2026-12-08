@@ -65,3 +65,16 @@ The shop isn't VAT-registered, and the app was already set that way, so the cost
 - **Liquid Glass.** The look matches the POS tablet: a light Alabaster or dark Obsidian background with soft mint, gold and rose glows, the POS emerald as the accent, and floating frosted bars that blur what scrolls under them. Cards are translucent with 22 px corners. I checked every text colour at 4.5:1 or better over every glow, card and bar, in both themes.
 - **Fallbacks.** If a device asks for less transparency or more contrast, the surfaces turn solid. Without blur support the bars turn solid too, and high-contrast modes keep the shapes and outline the selected tab. The stylesheet ships unminified, because the minifier dropped the `-webkit-` blur that Safari 17 still needs.
 - On narrow phones, a warning in the top bar hides the "Stock" wordmark so the whole message fits.
+
+## 2026-12-08: Fonts, motion, Light and Dark
+
+- **Type.** Macs, iPhones and iPads show San Francisco (SF Pro), which they have built in. Apple's licence doesn't let websites ship SF Pro, so Windows and Android get Inter, a free screen font that looks close to it. I cut Inter down to Latin letters and the peso sign (46 KB). The app serves it itself and caches it for offline use. Figures in lists and totals keep an even width, so they don't jiggle as they change.
+- **Light, Dark or Auto.** The account menu has an Appearance choice. Auto follows the device. The choice is kept on each device and applied before the first paint, so the app never flashes the other colours. Where the browser supports it, switching cross-fades.
+- **Motion.** Each screen rises in as it opens. The tab lens and the entry-type lens slide to the new choice. Buttons sink in when pressed and spring back. The setup bar fills in, the account menu pops open from its button, a new sync status fades in, and the save message rises in and fades out. If the device asks for less motion, all of this is off.
+- **Quality of life.**
+  - Tapping the open tab again scrolls back to the top.
+  - On a computer, `/` jumps to the search box. A key hint shows until the box is in use.
+  - On phones and tablets, the tabs step aside while you type, to leave room above the keyboard.
+  - The box you're typing in gets a soft green ring.
+  - Hover highlights only show with a mouse or trackpad, so a tap doesn't leave a button lit. Pressed rows and buttons now light up on iPhone and iPad too.
+  - Live shows a green dot, and screen readers announce each save message.

@@ -14,9 +14,34 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="BnC Stock">
+    <script>
+      // Light or dark as picked in the account menu, kept on this device; "auto" follows the
+      // device. It runs before the first paint so the page never flashes the other colours.
+      // The app calls it again on a change, with fade set, for a short cross-fade.
+      window.__theme = function (t, fade) {
+        var set = function () {
+          var root = document.documentElement;
+          if (t === 'light' || t === 'dark') root.setAttribute('data-theme', t);
+          else root.removeAttribute('data-theme');
+          document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+            var dark = t === 'dark' || (t !== 'light' && (m.getAttribute('media') || '').indexOf('dark') >= 0);
+            m.setAttribute('content', dark ? '#050507' : '#f8f9fa');
+          });
+        };
+        if (fade && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          try { document.startViewTransition(set); return; } catch (e) {}
+        }
+        set();
+      };
+      try { window.__theme(JSON.parse(localStorage.getItem('bnc.theme'))); } catch (e) {}
+    </script>
     <style>
+      /* Inter (SIL Open Font License, fonts/Inter-LICENSE.txt), cut down to Latin and the peso
+         sign. Macs, iPhones and iPads show San Francisco first, so only Windows and Android
+         load it, starting with the splash while the app downloads. */
+      @font-face { font-family: "Inter"; font-style: normal; font-weight: 400 800; font-display: swap; src: url("/fonts/InterVariable-4.1-latin.woff2") format("woff2"); }
       /* Only html gets a background: one on body would cover the app's colour glows. */
-      html { background: #f8f9fa; color: #1a1a1e; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      html { background: #f8f9fa; color: #1a1a1e; font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, "Segoe UI", Roboto, sans-serif; }
       body { margin: 0; }
       #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
       #splash img { width: 96px; height: 96px; border-radius: 50%; }
@@ -24,7 +49,12 @@
       #main:not(:empty) ~ #splash { display: none; }
       #update { display: none; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabs-h, 64px) + var(--tabs-bottom, 10px) + 14px); z-index: 50; min-height: 44px; border: 0; border-radius: 999px; padding: 12px 20px; font: inherit; font-weight: 600; background: rgba(26,26,30,.9); color: #fff; box-shadow: 0 18px 44px rgba(17,24,39,.2); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
       body.update-ready #update { display: block; }
-      @media (prefers-color-scheme: dark) { html { background: #050507; color: #f5f5f7; } #update { background: rgba(245,245,247,.92); color: #1a1a1e; } }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-theme="light"]) { background: #050507; color: #f5f5f7; }
+        html:not([data-theme="light"]) #update { background: rgba(245,245,247,.92); color: #1a1a1e; }
+      }
+      html[data-theme="dark"] { background: #050507; color: #f5f5f7; }
+      html[data-theme="dark"] #update { background: rgba(245,245,247,.92); color: #1a1a1e; }
     </style>
   </head>
   <body>
@@ -39,6 +69,19 @@
         });
         window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
       }
+      // iPhones and iPads only show a button as pressed when the page listens for touches.
+      document.addEventListener('touchstart', () => {}, { passive: true });
+      // "/" jumps to the search box on pages that have one, as on most websites.
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+        const t = e.target;
+        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+        const box = document.querySelector('.search input');
+        if (!box) return;
+        e.preventDefault();
+        box.focus();
+        box.select();
+      });
     </script>
   </body>
 </html>

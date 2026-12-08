@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use crate::data::Ctx;
 use crate::local;
 use crate::model::MoveRow;
-use crate::ui::{Icon, PageHead};
+use crate::ui::{self, PageHead};
 use crate::Route;
 
 const PAGE: usize = 60;
@@ -14,7 +14,7 @@ const PAGE: usize = 60;
 pub fn HistoryPage() -> Element {
     let ctx = use_context::<Ctx>();
     let mut filter = use_signal(|| None::<Kind>);
-    let mut query = use_signal(String::new);
+    let query = use_signal(String::new);
     let mut limit = use_signal(|| PAGE);
     let d = ctx.data.read();
     let q = query().trim().to_lowercase();
@@ -88,19 +88,8 @@ pub fn HistoryPage() -> Element {
                     }
                 }
             }
-            label { class: "search",
-                Icon { name: "search" }
-                input {
-                    r#type: "search",
-                    placeholder: "Find an item",
-                    aria_label: "Find an item",
-                    value: "{query}",
-                    oninput: move |e| {
-                        query.set(e.value());
-                        limit.set(PAGE);
-                    },
-                }
-            }
+            // A new search starts from the newest entries again.
+            ui::SearchBox { label: "Find an item", query, on_input: move |_| limit.set(PAGE) }
             if days.is_empty() {
                 p { class: "muted center", "Nothing matches." }
             }

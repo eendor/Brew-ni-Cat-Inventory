@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 
 use crate::data::{Ctx, Data};
 use crate::model::{MenuItem, SaleLine};
-use crate::ui::{Icon, PageHead};
+use crate::ui::{self, PageHead};
 use crate::Route;
 
 fn status(d: &Data, item: &MenuItem) -> String {
@@ -36,7 +36,7 @@ fn missing(d: &Data, lines: &[SaleLine]) -> Vec<(String, String, f64, f64)> {
 #[component]
 pub fn RecipesPage() -> Element {
     let ctx = use_context::<Ctx>();
-    let mut query = use_signal(String::new);
+    let query = use_signal(String::new);
     let mut show_all_missing = use_signal(|| false);
     let loaded_at = use_memo(move || ctx.data.read().loaded_at);
     let recent = use_resource(move || {
@@ -60,10 +60,7 @@ pub fn RecipesPage() -> Element {
     rsx! {
         PageHead { title: "Recipes & menu" }
         p { class: "hint", "Edit the recipes the POS uses at checkout, or mark an item sold out on the shared menu." }
-        label { class: "search",
-            Icon { name: "search" }
-            input { r#type: "search", placeholder: "Find a menu item", aria_label: "Find a menu item", value: "{query}", oninput: move |e| query.set(e.value()) }
-        }
+        ui::SearchBox { label: "Find a menu item", query }
         if q.is_empty() {
             if let Some(Ok(rows)) = missing_rows {
                 if !rows.is_empty() {

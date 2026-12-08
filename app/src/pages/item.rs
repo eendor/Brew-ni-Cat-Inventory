@@ -165,6 +165,9 @@ fn EntryForm(item: Item, level: Level) -> Element {
     let mut error = use_signal(|| None::<String>);
 
     let k = kind();
+    // Where the entry-type lens sits (app.css).
+    let kinds = Kind::ALL.len();
+    let k_at = Kind::ALL.iter().position(|x| *x == k).unwrap_or(0);
     let qty = amount_from(&item, &packs(), &loose());
     let paid = parse_num(&price());
     let mut live: Vec<String> = Vec::new();
@@ -231,7 +234,11 @@ fn EntryForm(item: Item, level: Level) -> Element {
 
     rsx! {
         form { class: "card entry", onsubmit: save,
-            div { class: "segmented", role: "group", aria_label: "Entry type",
+            div {
+                class: "segmented",
+                role: "group",
+                aria_label: "Entry type",
+                style: "--n: {kinds}; --i: {k_at}",
                 for each in Kind::ALL {
                     button {
                         key: "{each.as_str()}",

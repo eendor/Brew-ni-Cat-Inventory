@@ -1,6 +1,11 @@
 /* Liquid Glass, matched to the POS tablet: an Alabaster or Obsidian ground with soft
    colour glows, frosted bars that blur what scrolls under them, and translucent cards.
-   Text colours were checked at 4.5:1 or better over every glow, card and bar. */
+   Text colours were checked at 4.5:1 or better over every glow, card and bar.
+   Light or dark follows the device unless the account menu sets one: index.html puts
+   data-theme on <html> before the first paint.
+   Type: San Francisco on Macs, iPhones and iPads, which have it built in (Apple doesn't let
+   websites ship it). Inter everywhere else, declared in index.html so it starts loading
+   with the splash. */
 
 :root {
   --bg: #f8f9fa;
@@ -22,6 +27,7 @@
   --hi: rgba(255, 255, 255, 0.9);
   --chip: rgba(17, 17, 26, 0.06);
   --hover: rgba(17, 17, 26, 0.045);
+  --thumb: rgba(17, 17, 26, 0.28);
   --bad-soft: rgba(179, 38, 30, 0.09);
   --warn-soft: rgba(138, 83, 0, 0.1);
   --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.68), rgba(255, 255, 255, 0.46));
@@ -44,11 +50,18 @@
   --tabs-bottom: max(10px, calc(env(safe-area-inset-bottom, 0px) - 6px));
   --gutter-l: max(16px, env(safe-area-inset-left, 0px));
   --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  --font: -apple-system, BlinkMacSystemFont, "Inter", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --spring: cubic-bezier(0.3, 1.2, 0.5, 1);
   color-scheme: light;
 }
 
+/* Dark, from the device setting unless Light was picked, or when Dark was picked. Keep the
+   two blocks the same. :where() keeps them as weak as plain :root, so the blocks further
+   down for less transparency and more contrast still win in dark. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:where(:not([data-theme="light"])) {
     --bg: #050507;
     --text: #f5f5f7;
     --muted: #b4b5bb;
@@ -65,6 +78,7 @@
     --hi: rgba(255, 255, 255, 0.12);
     --chip: rgba(255, 255, 255, 0.07);
     --hover: rgba(255, 255, 255, 0.06);
+    --thumb: rgba(255, 255, 255, 0.28);
     --bad-soft: rgba(255, 138, 128, 0.13);
     --warn-soft: rgba(245, 192, 98, 0.13);
     --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025));
@@ -84,6 +98,42 @@
   }
 }
 
+:root:where([data-theme="dark"]) {
+  --bg: #050507;
+  --text: #f5f5f7;
+  --muted: #b4b5bb;
+  --accent: #6fdc9a;
+  --accent-soft: rgba(111, 220, 154, 0.14);
+  --accent-ring: rgba(111, 220, 154, 0.3);
+  --accent-glow: 0 6px 18px rgba(16, 185, 129, 0.22);
+  --good: #7ee2a8;
+  --bad: #ff8f85;
+  --warn: #f5c062;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.17);
+  --ring: rgba(255, 255, 255, 0.1);
+  --hi: rgba(255, 255, 255, 0.12);
+  --chip: rgba(255, 255, 255, 0.07);
+  --hover: rgba(255, 255, 255, 0.06);
+  --thumb: rgba(255, 255, 255, 0.28);
+  --bad-soft: rgba(255, 138, 128, 0.13);
+  --warn-soft: rgba(245, 192, 98, 0.13);
+  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025));
+  --solid: #141418;
+  --lens: #24242a;
+  --chrome: rgba(20, 20, 24, 0.66);
+  --btn: rgba(255, 255, 255, 0.08);
+  --field: rgba(0, 0, 0, 0.3);
+  --toast-bg: rgba(245, 245, 247, 0.9);
+  --toast-fg: #1a1a1e;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.62);
+  --mesh:
+    radial-gradient(90% 60% at 0% 0%, rgba(16, 185, 129, 0.22), transparent 70%),
+    radial-gradient(90% 60% at 100% 100%, rgba(212, 175, 55, 0.18), transparent 70%);
+  color-scheme: dark;
+}
+
 /* Without blur, the bars turn solid so text under them can't show through. */
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   :root {
@@ -99,6 +149,7 @@
 
 html {
   background: var(--bg);
+  scrollbar-color: var(--thumb) transparent;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   /* A box that gets focus scrolls clear of the top bar, the save bar and the tabs. */
@@ -110,9 +161,11 @@ body {
   margin: 0;
   background: transparent;
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font);
   font-size: 16px;
   line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -136,15 +189,18 @@ h1 {
   font-weight: 800;
   letter-spacing: -0.015em;
   margin: 0;
+  text-wrap: balance;
 }
 
 h2 {
   font-size: 1.05rem;
   margin: 0 0 8px;
+  text-wrap: balance;
 }
 
 p {
   margin: 0 0 8px;
+  text-wrap: pretty;
 }
 
 a {
@@ -158,6 +214,10 @@ img {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent-ring);
 }
 
 /* Layout */
@@ -251,10 +311,26 @@ img {
   box-shadow: inset 0 1px 0 var(--hi), var(--shadow-lg);
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
+  transform-origin: calc(100% - 22px) -8px;
+  animation: pop 0.26s var(--spring) backwards;
 }
 
 .topbar .menu:focus {
   outline: none;
+}
+
+.menu-group {
+  margin: 14px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.menu-group .group-title {
+  margin: 0 0 8px;
+}
+
+.menu-group .hint {
+  margin-bottom: 0;
 }
 
 /* While the account menu is open, the bar sits above the tabs so its backdrop covers them. */
@@ -277,6 +353,23 @@ img {
   padding-bottom: calc(var(--tabs-h) + var(--tabs-bottom) + 28px);
 }
 
+/* Each screen rises in as it opens, top to bottom a beat apart. */
+.page > * {
+  animation: rise 0.36s var(--ease) backwards;
+}
+
+.page > :nth-child(2) {
+  animation-delay: 0.03s;
+}
+
+.page > :nth-child(3) {
+  animation-delay: 0.06s;
+}
+
+.page > :nth-child(n + 4) {
+  animation-delay: 0.09s;
+}
+
 /* The section tabs float as a glass capsule above the bottom edge. */
 .tabs {
   position: fixed;
@@ -295,7 +388,28 @@ img {
   backdrop-filter: var(--blur);
 }
 
+/* The open section sits under a tinted lens that slides between the tabs. The app sets --i,
+   the open tab's place counting from 0. */
+.tabs::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc((100% - 18px) / 5);
+  border-radius: 999px;
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--lens);
+  box-shadow: inset 0 0 0 1px var(--accent-ring), 0 2px 8px rgba(17, 24, 39, 0.08);
+  transform: translateX(calc(var(--i, 0) * (100% + 2px)));
+  transition: transform 0.42s var(--spring), opacity 0.2s;
+}
+
+.tabs.none::before {
+  opacity: 0;
+}
+
 .tab {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: calc(var(--tabs-h) - 12px);
@@ -309,7 +423,11 @@ img {
   text-decoration: none;
   font-size: 0.75rem;
   font-weight: 600;
-  transition: background-color 0.2s, color 0.2s;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: color 0.2s, transform 0.4s var(--spring);
 }
 
 .tab > span {
@@ -319,15 +437,19 @@ img {
   white-space: nowrap;
 }
 
-.tab:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .tab:hover {
+    color: var(--text);
+  }
 }
 
-/* The open section sits under a tinted lens. */
+.tab:active {
+  transform: scale(0.94);
+  transition-duration: 0.2s, 0.08s;
+}
+
 .tab.on {
   color: var(--accent);
-  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--lens);
-  box-shadow: inset 0 0 0 1px var(--accent-ring), 0 2px 8px rgba(17, 24, 39, 0.08);
 }
 
 .tab .icon {
@@ -461,15 +583,23 @@ img {
   text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color 0.15s, filter 0.15s, transform 0.1s;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 0.15s, filter 0.15s, transform 0.4s var(--spring);
 }
 
-.btn:hover {
-  background: linear-gradient(var(--hover), var(--hover)), var(--btn);
+/* Hover looks only where there's a mouse or trackpad, so a tap doesn't leave a button lit. */
+@media (hover: hover) {
+  .btn:hover {
+    background: linear-gradient(var(--hover), var(--hover)), var(--btn);
+  }
 }
 
+/* A press sinks in fast and springs back. */
 .btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.97);
+  transition-duration: 0.15s, 0.15s, 0.08s;
 }
 
 .btn.primary {
@@ -479,8 +609,10 @@ img {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), var(--accent-glow);
 }
 
-.btn.primary:hover {
-  filter: brightness(1.08);
+@media (hover: hover) {
+  .btn.primary:hover {
+    filter: brightness(1.08);
+  }
 }
 
 .btn.bad-btn {
@@ -490,8 +622,10 @@ img {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px rgba(179, 38, 30, 0.24);
 }
 
-.btn.bad-btn:hover {
-  filter: brightness(1.08);
+@media (hover: hover) {
+  .btn.bad-btn:hover {
+    filter: brightness(1.08);
+  }
 }
 
 .btn.wide {
@@ -506,8 +640,10 @@ img {
   padding: 0 6px;
 }
 
-.btn.link:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .btn.link:hover {
+    text-decoration: underline;
+  }
 }
 
 .btn.link.bad {
@@ -548,11 +684,23 @@ img {
   line-height: 1;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 0.15s;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 0.15s, transform 0.4s var(--spring);
 }
 
-.icon-btn:hover {
+@media (hover: hover) {
+  .icon-btn:hover {
+    background: var(--hover);
+  }
+}
+
+.icon-btn:active:not(:disabled) {
   background: var(--hover);
+  transform: scale(0.9);
+  transition-duration: 0.15s, 0.08s;
 }
 
 .icon {
@@ -610,6 +758,21 @@ img {
   color: var(--bad);
 }
 
+.pill.live::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--good);
+  vertical-align: 1px;
+}
+
+.status .pill {
+  animation: pop 0.3s var(--ease) backwards;
+}
+
 .badge {
   font-size: 0.72rem;
   padding: 2px 8px;
@@ -640,10 +803,21 @@ img {
   font: inherit;
   font-size: 0.9rem;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 0.15s, transform 0.4s var(--spring);
 }
 
-.chip-btn:hover {
-  background: linear-gradient(var(--hover), var(--hover)), var(--btn);
+@media (hover: hover) {
+  .chip-btn:hover {
+    background: linear-gradient(var(--hover), var(--hover)), var(--btn);
+  }
+}
+
+.chip-btn:active {
+  transform: scale(0.96);
+  transition-duration: 0.15s, 0.08s;
 }
 
 .chip-btn.on {
@@ -745,7 +919,18 @@ img {
   background: var(--line);
 }
 
-a.row:hover {
+a.row {
+  -webkit-touch-callout: none;
+  transition: background-color 0.15s;
+}
+
+@media (hover: hover) {
+  a.row:hover {
+    background: var(--hover);
+  }
+}
+
+a.row:active {
   background: var(--hover);
 }
 
@@ -764,8 +949,10 @@ a.row:hover {
   overflow-wrap: anywhere;
 }
 
-a.row-title:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  a.row-title:hover {
+    text-decoration: underline;
+  }
 }
 
 .row-sub {
@@ -874,13 +1061,30 @@ a.row-title:hover {
 }
 
 .meter span {
+  position: relative;
   height: 6px;
+  overflow: hidden;
   border-radius: 999px;
   background: var(--chip);
 }
 
-.meter span.on {
+/* Done steps fill in from the left, one after another. */
+.meter span.on::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: var(--accent-fill);
+  transform-origin: left;
+  animation: fill 0.6s var(--ease) 0.15s backwards;
+}
+
+.meter span:nth-child(2)::after {
+  animation-delay: 0.27s;
+}
+
+.meter span:nth-child(3)::after {
+  animation-delay: 0.39s;
 }
 
 .steps .row {
@@ -960,8 +1164,23 @@ select {
   background: var(--field);
   box-shadow: inset 0 1px 2px rgba(17, 24, 39, 0.05);
   color: var(--text);
+  caret-color: var(--accent);
   font: inherit;
   font-size: 16px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+/* The box being typed in gets a soft green ring. The see-through outline shows only in
+   high-contrast themes, which drop shadows. */
+input[type="text"]:focus-visible,
+input[type="search"]:focus-visible,
+input[type="email"]:focus-visible,
+input[type="password"]:focus-visible,
+input:not([type]):focus-visible,
+select:focus-visible {
+  outline: 2px solid transparent;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 input::placeholder {
@@ -1042,6 +1261,38 @@ input[type="checkbox"] {
   padding-left: 44px;
 }
 
+/* On a computer, "/" jumps to the search box (index.html). The key shows until the box is
+   in use. */
+.search .key {
+  display: none;
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 22px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .search .key {
+    display: block;
+  }
+
+  .search input:focus ~ .key,
+  .search input:not(:placeholder-shown) ~ .key {
+    display: none;
+  }
+}
+
 .password-box {
   position: relative;
 }
@@ -1069,11 +1320,13 @@ input[type="checkbox"] {
   box-shadow: inset 0 1px 2px rgba(17, 24, 39, 0.05);
   padding-left: 14px;
   min-width: 0;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .money-input:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: 2px solid transparent;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .money-input > span {
@@ -1092,6 +1345,7 @@ input[type="checkbox"] {
 
 .money-input input:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 
 .amount {
@@ -1143,9 +1397,13 @@ input[type="checkbox"] {
   margin-top: 8px;
 }
 
+/* A row of choices. The chosen one sits under a lens that slides; the app sets --n, how
+   many choices, and --i, the chosen one's place counting from 0. */
 .segmented {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 4px;
   padding: 4px;
   border-radius: 999px;
@@ -1153,7 +1411,22 @@ input[type="checkbox"] {
   margin-bottom: 8px;
 }
 
+.segmented::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 4px - var(--n, 1) * 4px) / var(--n, 1));
+  border-radius: 999px;
+  background: var(--lens);
+  box-shadow: inset 0 1px 0 var(--hi), 0 2px 8px rgba(17, 24, 39, 0.14);
+  transform: translateX(calc(var(--i, 0) * (100% + 4px)));
+  transition: transform 0.4s var(--spring);
+}
+
 .seg {
+  position: relative;
   min-height: 44px;
   border: 0;
   border-radius: 999px;
@@ -1163,13 +1436,19 @@ input[type="checkbox"] {
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.2s, color 0.2s, box-shadow 0.2s;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: color 0.2s, transform 0.4s var(--spring);
+}
+
+.seg:active {
+  transform: scale(0.95);
+  transition-duration: 0.2s, 0.08s;
 }
 
 .seg.on {
-  background: var(--lens);
   color: var(--text);
-  box-shadow: inset 0 1px 0 var(--hi), 0 2px 8px rgba(17, 24, 39, 0.14);
 }
 
 .entry .amount {
@@ -1260,6 +1539,10 @@ input[type="checkbox"] {
 
 .details[open] > summary {
   margin-bottom: 12px;
+}
+
+.details[open] > summary ~ * {
+  animation: rise 0.3s var(--ease) backwards;
 }
 
 .count-row {
@@ -1356,6 +1639,15 @@ input[type="checkbox"] {
   overflow-wrap: anywhere;
 }
 
+/* Figures in columns, or changing while typed, keep an even width so they don't jiggle. */
+.row-side,
+.stat-value,
+.savebar > span,
+.amount-part input,
+.money-input input {
+  font-variant-numeric: tabular-nums;
+}
+
 /* Toast */
 
 .toast {
@@ -1373,6 +1665,8 @@ input[type="checkbox"] {
   box-shadow: var(--shadow-lg);
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
+  /* Rises in, then fades out at the end of the 2.6 s that data.rs keeps a message. */
+  animation: toast 2.6s var(--ease) both;
 }
 
 /* Sign in */
@@ -1419,19 +1713,74 @@ input[type="checkbox"] {
   }
 }
 
-/* For people who turn off motion: loading pulses gently instead of spinning. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes toast {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.96);
+  }
+
+  9%,
+  91% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.98);
+  }
+}
+
+/* For people who turn off motion: nothing rises, slides or springs, and loading pulses
+   gently instead of spinning. */
 @media (prefers-reduced-motion: reduce) {
   .spin,
   .spinner {
     animation: pulse 1.6s ease-in-out infinite;
   }
 
-  .btn:active:not(:disabled) {
-    transform: none;
+  .page > *,
+  .status .pill,
+  .topbar .menu,
+  .toast,
+  .meter span.on::after,
+  .details[open] > summary ~ * {
+    animation: none;
   }
 
+  .tabs,
+  .tabs::before,
+  .segmented::before,
   .details > summary::after {
     transition: none;
+  }
+
+  .btn:active:not(:disabled),
+  .icon-btn:active:not(:disabled),
+  .chip-btn:active,
+  .seg:active,
+  .tab:active {
+    transform: none;
   }
 }
 
@@ -1482,11 +1831,26 @@ input[type="checkbox"] {
     border: 1px solid CanvasText;
   }
 
-  .meter span.on,
+  .meter span.on::after,
   .tick.on {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
+  }
+}
+
+/* On touch screens the tabs step aside while a box is being typed in, to leave room above the
+   keyboard. */
+@media (pointer: coarse) {
+  .tabs {
+    transition: transform 0.3s var(--ease), opacity 0.2s;
+  }
+
+  .shell:has(input:is([type="text"], [type="search"], [type="email"], [type="password"], :not([type])):focus)
+    .tabs {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(calc(100% + var(--tabs-bottom) + 8px));
   }
 }
 
