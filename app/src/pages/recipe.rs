@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use crate::data::{Ctx, Data};
 use crate::local;
 use crate::model::MenuItem;
-use crate::ui::{parse_num, PageHead};
+use crate::ui::{parse_num, Icon, PageHead};
 use crate::Route;
 
 #[component]
@@ -20,7 +20,9 @@ pub fn RecipePage(slug: String) -> Element {
             p { class: "muted", "Open the menu item again to see its shared POS recipe." }
         };
     };
-    rsx! { PosEditor { key: "{slug}", item_id: item_id.to_owned() } }
+    // Keyed from inside a fragment: Dioxus ignores a key on a page's root, and
+    // "Next without a recipe" moves straight from one recipe to another.
+    rsx! { {rsx! { PosEditor { key: "{slug}", item_id: item_id.to_owned() } }} }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -108,6 +110,8 @@ fn PosEditor(item_id: String) -> Element {
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut clear = use_signal(|| false);
+    let mut next = use_signal(|| None::<(String, String)>);
+    let nav = use_navigator();
 
     let d = ctx.data.read();
     let Some(menu) = d.menu_item(&item_id).cloned() else {
@@ -167,6 +171,8 @@ fn PosEditor(item_id: String) -> Element {
                     editing.set(None);
                     clear.set(false);
                     ctx.toast("Shared recipe saved");
+                    let d = ctx.data.peek();
+                    next.set(d.without_recipe().into_iter().find(|m| m.id != id).map(|m| (m.id.clone(), m.name.clone())));
                 }
                 Err(e) => error.set(Some(e.to_string())),
             }
@@ -174,6 +180,25 @@ fn PosEditor(item_id: String) -> Element {
         });
     };
     let new_template = draft.clone();
+    // While recipes are being set up, saving offers the next menu item without one.
+    // It replaces this page so Back still goes to the Recipes list.
+    let next_link = next().map(|(next_id, next_name)| {
+        let slug = format!("pos-{next_id}");
+        let to = Route::RecipePage { slug: slug.clone() };
+        rsx! {
+            Link {
+                class: "btn wide next-link",
+                to,
+                onclick_only: true,
+                onclick: move |_| {
+                    crate::ui::forget_page();
+                    nav.replace(Route::RecipePage { slug: slug.clone() });
+                },
+                span { "Next without a recipe: {next_name}" }
+                Icon { name: "chevron" }
+            }
+        }
+    });
     rsx! {
         PageHead { title: menu.name.clone(), back: Route::RecipesPage {} }
         Availability { item: menu.clone() }
@@ -272,6 +297,7 @@ fn PosEditor(item_id: String) -> Element {
                         if busy() { "Saving…" } else if clear() && draft.amounts.is_empty() { "Clear target" } else { "Save recipe" }
                     }
                 }
+                {next_link}
             }
         }
     }

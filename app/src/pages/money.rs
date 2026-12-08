@@ -270,9 +270,9 @@ pub fn MoneyPage() -> Element {
                             if s.vat_registered {
                                 "VAT-registered: 12% is inside every price"
                             } else if s.sales_tax_pct > 0.0 {
-                                "Percentage tax {pct(s.sales_tax_pct)} of sales"
+                                "Not VAT-registered · percentage tax {pct(s.sales_tax_pct)} of sales"
                             } else {
-                                "None set"
+                                "Not VAT-registered · no percentage tax entered"
                             }
                         }
                     }

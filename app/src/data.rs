@@ -19,6 +19,12 @@ const OUTBOX_KEY: &str = "bnc.shared.outbox";
 const REJECTED_KEY: &str = "bnc.shared.rejected";
 const DAY_MS: i64 = 86_400_000;
 
+/// How the Stock page orders its groups: by category name, with "Other" last.
+pub fn shelf_key(category: &str) -> String {
+    let name = category.trim();
+    if name.is_empty() || name == "Other" { "\u{10FFFF}".to_string() } else { name.to_lowercase() }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Data {
     pub items: Vec<Item>,
@@ -79,6 +85,25 @@ impl Data {
         let mut out: Vec<_> = self.items.iter().map(|i| i.category.trim().to_string()).filter(|c| !c.is_empty()).collect();
         out.sort_by_key(|c| c.to_lowercase());
         out.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        out
+    }
+
+    /// Items with no price yet, in the order the Stock page lists them.
+    pub fn unpriced(&self) -> Vec<&Item> {
+        let mut out: Vec<&Item> = self.items.iter().filter(|i| !i.archived && self.unit_cost(&i.id).is_none()).collect();
+        out.sort_by_key(|i| shelf_key(&i.category));
+        out
+    }
+
+    /// Menu items with no recipe yet, in the order the Recipes page lists them.
+    /// Combos are left out because they use the recipes of their parts.
+    pub fn without_recipe(&self) -> Vec<&MenuItem> {
+        let mut out: Vec<&MenuItem> = self
+            .menu
+            .iter()
+            .filter(|m| !pos::is_combo(&m.id) && !self.mappings.iter().any(|r| r.menu_item_id == m.id))
+            .collect();
+        out.sort_by_key(|m| if m.category.is_empty() { "Other".to_string() } else { m.category.clone() });
         out
     }
 

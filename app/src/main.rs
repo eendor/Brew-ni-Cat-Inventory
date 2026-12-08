@@ -13,7 +13,9 @@ use dioxus::prelude::*;
 use pages::*;
 use ui::Icon;
 
-const CSS: Asset = asset!("/assets/app.css");
+// Shipped as written: minifying for current browsers drops the -webkit- blur that
+// Safari 17 on older Macs and iPhones still needs.
+const CSS: Asset = asset!("/assets/app.css", AssetOptions::css().with_minify(false));
 
 #[derive(Routable, Clone, PartialEq, Debug)]
 #[rustfmt::skip]

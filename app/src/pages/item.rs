@@ -6,7 +6,7 @@ use super::history::MoveList;
 use crate::data::Ctx;
 use crate::local;
 use crate::model::{Item, MoveRow};
-use crate::ui::{amount_fields, amount_from, num_input, parse_num, AmountInput, PageHead};
+use crate::ui::{amount_fields, amount_from, num_input, parse_num, AmountInput, Icon, PageHead};
 use crate::Route;
 
 #[component]
@@ -44,7 +44,18 @@ pub fn ItemPage(id: String) -> Element {
                 MoveList { moves, show_item: false }
             }
         }
-        details { class: "card details",
+        // Keyed, so moving straight to another item starts a fresh form.
+        {rsx! { DetailsCard { key: "{item.id}", item: item.clone() } }}
+    }
+}
+
+/// Opens by itself while the item has no price, so setting one up is one tap from the Stock page.
+#[component]
+fn DetailsCard(item: Item) -> Element {
+    let ctx = use_context::<Ctx>();
+    let open = use_hook(|| !item.archived && ctx.data.peek().unit_cost(&item.id).is_none());
+    rsx! {
+        details { class: "card details", open,
             summary { "Edit details" }
             ItemForm { item: item.clone() }
         }
@@ -79,7 +90,8 @@ fn LevelCard(item: Item, level: Level) -> Element {
             t.push_str(if bought_price { ", from the last purchase" } else { ", the price set in details" });
             t
         }
-        None => "No price yet. Enter the price paid when you add a purchase.".into(),
+        None if d.stock_ready => "No price yet. Add a purchase with its price, or set one in Edit details.".into(),
+        None => "No price yet. Set one in Edit details below.".into(),
     };
     drop(d);
     rsx! {
@@ -338,6 +350,7 @@ fn ItemForm(item: Option<Item>) -> Element {
     let mut archived = use_signal(|| start.archived);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
+    let mut next = use_signal(|| None::<(String, String)>);
 
     // The item as the form shows it right now.
     let draft = {
@@ -419,6 +432,9 @@ fn ItemForm(item: Option<Item>) -> Element {
                         // The new item's page takes this page's place, so Back skips the form.
                         crate::ui::forget_page();
                         nav.replace(Route::ItemPage { id });
+                    } else {
+                        let d = ctx.data.peek();
+                        next.set(d.unpriced().into_iter().find(|i| i.id != id).map(|i| (i.id.clone(), i.name.clone())));
                     }
                 }
                 Err(e) => {
@@ -428,6 +444,25 @@ fn ItemForm(item: Option<Item>) -> Element {
             }
         });
     };
+
+    // While prices are being set up, saving offers the next item without one.
+    // It replaces this page so Back still goes to the Stock list.
+    let next_link = next().map(|(next_id, next_name)| {
+        let to = Route::ItemPage { id: next_id.clone() };
+        rsx! {
+            Link {
+                class: "btn wide next-link",
+                to,
+                onclick_only: true,
+                onclick: move |_| {
+                    crate::ui::forget_page();
+                    nav.replace(Route::ItemPage { id: next_id.clone() });
+                },
+                span { "Next without a price: {next_name}" }
+                Icon { name: "chevron" }
+            }
+        }
+    });
 
     rsx! {
         form { class: "form", onsubmit: save,
@@ -552,6 +587,7 @@ fn ItemForm(item: Option<Item>) -> Element {
             button { class: "btn primary wide", r#type: "submit", disabled: busy() || (is_new && !ready),
                 if busy() { "Saving…" } else if is_new { "Add item" } else { "Save details" }
             }
+            {next_link}
         }
     }
 }

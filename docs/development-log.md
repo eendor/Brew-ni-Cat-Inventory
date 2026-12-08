@@ -54,3 +54,14 @@ I went through every screen and checked it against the usual human–computer in
 - **The account menu** closes with Escape, by tapping outside it, or when you open another page. Focus moves into the menu and back to the Account button, so it works with a keyboard in every browser.
 - **Screen readers.** Icon-only buttons have names, decorative icons are hidden, the filter chips and entry type buttons report which one is on, the sync status is announced when it changes, and each page names the browser tab.
 - **Touch and sight.** Every button is at least 44 px tall. The search icon sits inside the box instead of above it, and two number boxes that had lost their styling look like the rest. The light theme's amber warning text is darker, so it reaches at least 4.5:1 contrast wherever it appears. If the device asks for less motion, loading pulses instead of spinning.
+
+## 2026-12-08: Setup guide and Liquid Glass
+
+The shop isn't VAT-registered, and the app was already set that way, so the costs were right. What's missing is the shop's own data: prices, recipes and fixed costs. I'd rather the owner enters these himself than have me guess them, so the app now walks him through it.
+
+- **A setup guide on the Stock page.** It has three steps and a progress bar: prices and pack sizes, recipes, and rent, wages and bills. Each step opens the page where it's entered, at the first item or menu item that still needs it. The guide also shows how tax is set and where new dishes and ingredients get added. It can be hidden, and a button at the bottom of the Stock page brings it back. Once all three steps are done, it goes away.
+- **One after another.** An item without a price opens with Edit details already expanded, and after saving, a button goes straight to the next item without a price. Recipes have the same "Next without a recipe" button. These replace the page in the history, so Back still returns to where you started.
+- **Tax wording.** Money now says "Not VAT-registered" and whether a percentage tax rate has been entered.
+- **Liquid Glass.** The look matches the POS tablet: a light Alabaster or dark Obsidian background with soft mint, gold and rose glows, the POS emerald as the accent, and floating frosted bars that blur what scrolls under them. Cards are translucent with 22 px corners. I checked every text colour at 4.5:1 or better over every glow, card and bar, in both themes.
+- **Fallbacks.** If a device asks for less transparency or more contrast, the surfaces turn solid. Without blur support the bars turn solid too, and high-contrast modes keep the shapes and outline the selected tab. The stylesheet ships unminified, because the minifier dropped the `-webkit-` blur that Safari 17 still needs.
+- On narrow phones, a warning in the top bar hides the "Stock" wordmark so the whole message fits.
