@@ -75,6 +75,8 @@ fn tab_of(route: &Route) -> usize {
 fn Shell() -> Element {
     let ctx = use_context::<data::Ctx>();
     let route = use_route::<Route>();
+    // Remember the pages opened in this tab, so Back can return to the one before.
+    use_effect(use_reactive((&route,), |(r,)| ui::track_page(r.to_string())));
     let current = tab_of(&route);
     let loaded = *ctx.loaded.read();
     let error = ctx.error.read().clone();
@@ -101,7 +103,7 @@ fn Shell() -> Element {
                     ui::Spinner { text: "Loading the stock…" }
                 }
             }
-            nav { class: "tabs",
+            nav { class: "tabs", aria_label: "Sections",
                 for (i, (to, icon, label)) in tabs.into_iter().enumerate() {
                     Link {
                         key: "{label}",
@@ -121,6 +123,7 @@ fn Shell() -> Element {
 fn NotFound(segments: Vec<String>) -> Element {
     let path = segments.join("/");
     rsx! {
+        document::Title { "Nothing here · Brew ni Cat Stock" }
         div { class: "center-box",
             h2 { "Nothing here" }
             p { class: "muted", "There's no page at /{path}." }

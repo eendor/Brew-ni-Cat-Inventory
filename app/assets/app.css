@@ -8,7 +8,7 @@
   --on-accent: #ffffff;
   --good: #2f7d4f;
   --bad: #b3261e;
-  --warn: #b26a00;
+  --warn: #925600;
   --line: rgba(43, 31, 23, 0.12);
   --line-strong: rgba(43, 31, 23, 0.24);
   --chip: rgba(138, 75, 42, 0.09);
@@ -54,6 +54,9 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* A box that gets focus scrolls clear of the top bar, the save bar and the tabs. */
+  scroll-padding-top: calc(64px + env(safe-area-inset-top, 0px));
+  scroll-padding-bottom: calc(var(--tabs-h) + 88px + env(safe-area-inset-bottom, 0px));
 }
 
 body {
@@ -146,6 +149,21 @@ img {
   width: min(320px, calc(100vw - 24px));
   z-index: 40;
   box-shadow: var(--shadow);
+}
+
+.topbar .menu:focus {
+  outline: none;
+}
+
+/* While the account menu is open, the bar sits above the tabs so its backdrop covers them. */
+.topbar.menu-open {
+  z-index: 50;
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
 }
 
 .page {
@@ -351,7 +369,7 @@ img {
 }
 
 .btn.small-btn {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   font-size: 0.9rem;
 }
@@ -459,7 +477,7 @@ img {
 }
 
 .chip-btn {
-  min-height: 38px;
+  min-height: 44px;
   padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--line-strong);
@@ -652,6 +670,7 @@ input[type="text"],
 input[type="search"],
 input[type="email"],
 input[type="password"],
+input:not([type]),
 select {
   width: 100%;
   min-height: 44px;
@@ -688,7 +707,8 @@ input[type="checkbox"] {
   min-width: 0;
 }
 
-.field > span:first-child {
+.field > span:first-child,
+.field > label:first-child {
   font-weight: 600;
   font-size: 0.9rem;
 }
@@ -718,12 +738,44 @@ input[type="checkbox"] {
 }
 
 .search {
+  position: relative;
   display: block;
   margin-bottom: 14px;
 }
 
 .search input {
+  display: block;
   border-radius: 12px;
+}
+
+.search > .icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.search > .icon + input {
+  padding-left: 42px;
+}
+
+.password-box {
+  position: relative;
+}
+
+.password-box input {
+  display: block;
+  padding-right: 76px;
+}
+
+.password-box .reveal {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 14px;
 }
 
 .money-input {
@@ -819,7 +871,7 @@ input[type="checkbox"] {
 }
 
 .seg {
-  min-height: 40px;
+  min-height: 44px;
   border: 0;
   border-radius: 9px;
   background: transparent;
@@ -885,7 +937,7 @@ input[type="checkbox"] {
 }
 
 .fact .btn.link {
-  min-height: 36px;
+  min-height: 44px;
 }
 
 .details > summary {
@@ -1110,6 +1162,20 @@ input[type="checkbox"] {
   height: 72px;
   border-radius: 18px;
   margin: 4px auto 12px;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* For people who turn off motion: loading pulses gently instead of spinning. */
+@media (prefers-reduced-motion: reduce) {
+  .spin,
+  .spinner {
+    animation: pulse 1.6s ease-in-out infinite;
+  }
 }
 
 @media (min-width: 720px) {

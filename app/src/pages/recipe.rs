@@ -3,9 +3,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use costing::fmt::peso;
 use costing::pos;
 use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::data::{Ctx, Data};
+use crate::local;
 use crate::model::MenuItem;
 use crate::ui::{parse_num, PageHead};
 use crate::Route;
@@ -21,10 +23,25 @@ pub fn RecipePage(slug: String) -> Element {
     rsx! { PosEditor { key: "{slug}", item_id: item_id.to_owned() } }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Draft {
     expected: Vec<Value>,
     amounts: BTreeMap<String, String>,
+}
+
+/// An unsaved draft and the target it's for. It stays on this device until it's saved or
+/// discarded, so leaving the page or closing the app doesn't lose it.
+#[derive(Clone, Serialize, Deserialize)]
+struct SavedDraft {
+    target: String,
+    draft: Draft,
+}
+
+/// The draft left from an earlier visit, if its target still exists.
+fn restore(d: &Data, key: &str, item_id: &str) -> Option<SavedDraft> {
+    let saved: SavedDraft = local::load(key)?;
+    let menu = d.menu_item(item_id)?;
+    targets(d, menu).iter().any(|(value, _)| *value == saved.target).then_some(saved)
 }
 
 fn load(d: &Data, id: &str, target: &str) -> Draft {
@@ -73,8 +90,20 @@ fn targets(d: &Data, m: &MenuItem) -> Vec<(String, String)> {
 #[component]
 fn PosEditor(item_id: String) -> Element {
     let ctx = use_context::<Ctx>();
-    let mut target = use_signal(String::new);
-    let mut editing = use_signal(|| None::<Draft>);
+    let draft_key = use_hook(|| {
+        let user = ctx.api.session.peek().as_ref().map(|s| s.user_id.clone()).unwrap_or_default();
+        format!("bnc.shared.recipeDraft.{user}.{item_id}")
+    });
+    let restored = use_hook(|| restore(&ctx.data.peek(), &draft_key, &item_id));
+    let mut target = use_signal(|| restored.as_ref().map(|s| s.target.clone()).unwrap_or_default());
+    let mut editing = use_signal(|| restored.map(|s| s.draft));
+    let save_key = draft_key.clone();
+    use_effect(move || match editing() {
+        Some(draft) => {
+            local::save(&save_key, &SavedDraft { target: target(), draft });
+        }
+        None => local::remove(&save_key),
+    });
     let mut new_ingredient = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -213,6 +242,9 @@ fn PosEditor(item_id: String) -> Element {
                         p { class: "warn-text small", "{estimate.unpriced} ingredient(s) still need a price in Stock." }
                     }
                 }
+                if changed && !stale {
+                    p { class: "hint", "Unsaved changes. They stay on this device until you save or discard them." }
+                }
                 if stale {
                     p { class: "warn-text", role: "alert", "Another device changed this target. Discard this draft to review the latest amounts before saving." }
                 }
@@ -253,7 +285,7 @@ fn IngredientRow(id: String, name: String, unit: String, qty: String, template: 
         div { class: "field-row",
             label { class: "field",
                 span { "{name} ({unit})" }
-                input { inputmode: "decimal", value: "{qty}", disabled: busy,
+                input { r#type: "text", inputmode: "decimal", value: "{qty}", disabled: busy,
                     oninput: move |e| {
                         let mut next = editing().unwrap_or_else(|| template.clone());
                         next.amounts.insert(edit_id.clone(), e.value());

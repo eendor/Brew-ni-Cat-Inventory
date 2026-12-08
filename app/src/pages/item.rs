@@ -219,13 +219,13 @@ fn EntryForm(item: Item, level: Level) -> Element {
 
     rsx! {
         form { class: "card entry", onsubmit: save,
-            div { class: "segmented", role: "tablist",
+            div { class: "segmented", role: "group", aria_label: "Entry type",
                 for each in Kind::ALL {
                     button {
                         key: "{each.as_str()}",
                         r#type: "button",
-                        role: "tab",
                         class: if each == k { "seg on" } else { "seg" },
+                        aria_pressed: if each == k { "true" } else { "false" },
                         onclick: move |_| {
                             if each != kind() {
                                 if each == Kind::Count { count_base.set(level.amount); }
@@ -416,6 +416,8 @@ fn ItemForm(item: Option<Item>) -> Element {
                     busy.set(false);
                     ctx.toast(if is_new { "Item added" } else { "Details saved" });
                     if is_new {
+                        // The new item's page takes this page's place, so Back skips the form.
+                        crate::ui::forget_page();
                         nav.replace(Route::ItemPage { id });
                     }
                 }

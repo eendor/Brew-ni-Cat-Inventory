@@ -415,6 +415,7 @@ fn CostsForm(on_done: EventHandler) -> Element {
                         class: "icon-btn",
                         r#type: "button",
                         title: "Remove",
+                        aria_label: if r.name.trim().is_empty() { "Remove this cost".to_string() } else { format!("Remove {}", r.name.trim()) },
                         onclick: move |_| {
                             rows.write().remove(i);
                         },
@@ -545,7 +546,7 @@ fn SettingsForm(on_done: EventHandler) -> Element {
             }
             label { class: "field",
                 span { "Ingredient wastage allowance, %" }
-                input { inputmode: "decimal", value: "{wastage}", oninput: move |e| wastage.set(e.value()) }
+                input { r#type: "text", inputmode: "decimal", value: "{wastage}", oninput: move |e| wastage.set(e.value()) }
                 span { class: "hint", "Adds to the cost estimate, not the POS deduction." }
             }
             label { class: "field",

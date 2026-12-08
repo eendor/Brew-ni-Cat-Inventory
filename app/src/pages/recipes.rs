@@ -62,7 +62,7 @@ pub fn RecipesPage() -> Element {
         p { class: "hint", "Edit the recipes the POS uses at checkout, or mark an item sold out on the shared menu." }
         label { class: "search",
             Icon { name: "search" }
-            input { r#type: "search", placeholder: "Find a menu item", value: "{query}", oninput: move |e| query.set(e.value()) }
+            input { r#type: "search", placeholder: "Find a menu item", aria_label: "Find a menu item", value: "{query}", oninput: move |e| query.set(e.value()) }
         }
         if q.is_empty() {
             if let Some(Ok(rows)) = missing_rows {

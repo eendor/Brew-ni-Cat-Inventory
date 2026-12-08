@@ -42,3 +42,15 @@ The shared migrations were staged in production with approval. I verified the th
 ## 2026-12-08: Sales load again on Money and Recipes
 
 Since the shared-stock commit, the Money page's monthly report and the Recipes page's list of recently sold items without recipes couldn't load sales. When I reformatted the sales query, I lost the `\` line continuation inside the Rust string, which left nine spaces in the URL's `select=` list. Supabase refuses that with a 400 ("failed to parse select parameter"). I restored the continuation. A read-only request to the live database refuses the old query and accepts the new one.
+
+## 2026-12-08: Usability pass
+
+I went through every screen and checked it against the usual human–computer interaction rules: show the system's state, let people undo or back out, don't make them remember things, and make sure keyboards and screen readers work.
+
+- **Back returns to the page you came from.** If you open an item from Count, Back now goes to Count rather than Stock, and a long list comes back scrolled to where you left it. If the app was opened straight on a page, Back still goes to the parent page and never leaves the app. Saving a new item replaces the form in the history, so Back doesn't reopen an empty form.
+- **Recipe drafts survive leaving the page.** An unsaved recipe stays on the device until you save or discard it, and the page says so. If the POS changed the same target in the meantime, the existing warning asks you to review it before you save.
+- **Counting by keyboard.** On the Count page, Enter (Next on a phone keyboard) moves to the next box, and the last box closes the keyboard.
+- **Sign-in** has a Show/Hide password button. The password is hidden again when the form is sent, so the browser still offers to save it.
+- **The account menu** closes with Escape, by tapping outside it, or when you open another page. Focus moves into the menu and back to the Account button, so it works with a keyboard in every browser.
+- **Screen readers.** Icon-only buttons have names, decorative icons are hidden, the filter chips and entry type buttons report which one is on, the sync status is announced when it changes, and each page names the browser tab.
+- **Touch and sight.** Every button is at least 44 px tall. The search icon sits inside the box instead of above it, and two number boxes that had lost their styling look like the rest. The light theme's amber warning text is darker, so it reaches at least 4.5:1 contrast wherever it appears. If the device asks for less motion, loading pulses instead of spinning.

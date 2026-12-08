@@ -124,6 +124,8 @@ pub fn Icon(name: String) -> Element {
     rsx! {
         svg {
             class: "icon",
+            "aria-hidden": "true",
+            "focusable": "false",
             view_box: "0 0 24 24",
             fill: "none",
             stroke: "currentColor",
@@ -140,6 +142,14 @@ pub fn Icon(name: String) -> Element {
 pub fn TopBar() -> Element {
     let ctx = use_context::<Ctx>();
     let mut menu = use_signal(|| false);
+    let mut account_btn = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    // Going to another page closes the account menu.
+    let route = use_route::<crate::Route>();
+    use_effect(use_reactive((&route,), move |_| {
+        if *menu.peek() {
+            menu.set(false);
+        }
+    }));
     let waiting = ctx.outbox.read().len();
     let syncing = *ctx.syncing.read();
     let loading = *ctx.loading.read();
@@ -157,12 +167,23 @@ pub fn TopBar() -> Element {
         _ => None,
     };
     rsx! {
-        header { class: "topbar",
+        header {
+            class: if menu() { "topbar menu-open" } else { "topbar" },
+            onkeydown: move |e| {
+                if menu() && e.key() == Key::Escape {
+                    menu.set(false);
+                    if let Some(button) = account_btn() {
+                        spawn(async move {
+                            let _ = button.set_focus(true).await;
+                        });
+                    }
+                }
+            },
             div { class: "brand",
                 img { src: "/icons/icon-192.png", alt: "" }
                 span { "Stock" }
             }
-            div { class: "status",
+            div { class: "status", aria_live: "polite",
                 if let Some((tone, text)) = status {
                     span { class: "pill {tone}", title: "{text}", "{text}" }
                 }
@@ -170,6 +191,7 @@ pub fn TopBar() -> Element {
             button {
                 class: "icon-btn",
                 title: "Get the latest",
+                aria_label: "Get the latest",
                 disabled: loading,
                 onclick: move |_| ctx.reload(),
                 span { class: if loading { "spin" } else { "" }, Icon { name: "refresh" } }
@@ -177,11 +199,24 @@ pub fn TopBar() -> Element {
             button {
                 class: "icon-btn",
                 title: "Account",
+                aria_label: "Account",
+                aria_expanded: if menu() { "true" } else { "false" },
+                aria_controls: "account-menu",
+                onmounted: move |e| account_btn.set(Some(e.data())),
                 onclick: move |_| menu.set(!menu()),
                 Icon { name: "user" }
             }
             if menu() {
-                div { class: "menu card",
+                // A tap anywhere outside the menu closes it.
+                div { class: "backdrop", onclick: move |_| menu.set(false) }
+                div {
+                    id: "account-menu",
+                    class: "menu card",
+                    tabindex: "-1",
+                    // Focus moves into the menu, so Escape closes it in every browser.
+                    onmounted: move |e| async move {
+                        let _ = e.data().set_focus(true).await;
+                    },
                     p { class: "muted small", "Signed in as" }
                     p { class: "strong", "{email}" }
                     if waiting > 0 {
@@ -238,14 +273,80 @@ pub fn Unconfigured() -> Element {
     }
 }
 
-/// A page title row with an optional back link and actions.
+/// Pages opened in this tab, oldest first, so Back can return to the page the person came from.
+/// It may count fewer pages than the browser holds, never more, so Back never leaves the app.
+static TRAIL: GlobalSignal<Vec<String>> = Signal::global(Vec::new);
+
+/// Notes the page now showing. Arriving at the page before the last one counts as a step back.
+pub fn track_page(path: String) {
+    let mut trail = TRAIL.write();
+    if trail.last() == Some(&path) {
+        return;
+    }
+    if trail.len() >= 2 && trail[trail.len() - 2] == path {
+        trail.pop();
+    } else {
+        trail.push(path);
+        if trail.len() > 100 {
+            trail.remove(0);
+        }
+    }
+}
+
+/// Call before replacing the current page, which takes its place in the browser's history.
+pub fn forget_page() {
+    TRAIL.write().pop();
+}
+
+/// Moves the cursor to the next box that matches `selector`. After the last one, it closes the
+/// keyboard.
+pub fn focus_next(selector: &str) {
+    use wasm_bindgen::JsCast;
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    let Some(active) = doc.active_element() else { return };
+    let Ok(list) = doc.query_selector_all(selector) else { return };
+    let boxes: Vec<web_sys::HtmlElement> =
+        (0..list.length()).filter_map(|i| list.item(i)).filter_map(|n| n.dyn_into().ok()).collect();
+    let Some(at) = boxes.iter().position(|b| AsRef::<web_sys::Element>::as_ref(b) == &active) else { return };
+    match boxes.get(at + 1) {
+        Some(next) => {
+            let _ = next.focus();
+        }
+        None => {
+            let _ = boxes[at].blur();
+        }
+    }
+}
+
+/// A page title row with an optional back link and actions. It also names the browser tab.
 #[component]
 pub fn PageHead(title: String, back: Option<crate::Route>, children: Element) -> Element {
-    rsx! {
-        div { class: "head",
-            if let Some(to) = back {
-                Link { class: "icon-btn back", to, Icon { name: "back" } }
+    let nav = use_navigator();
+    let back_link = back.map(|to| {
+        let parent = to.clone();
+        rsx! {
+            Link {
+                class: "icon-btn back",
+                to,
+                title: "Back",
+                aria_label: "Back",
+                // Return to the previous page when it's in this app, else go up to the parent.
+                onclick_only: true,
+                onclick: move |_| {
+                    if TRAIL.peek().len() > 1 {
+                        nav.go_back();
+                    } else {
+                        nav.push(parent.clone());
+                    }
+                },
+                Icon { name: "back" }
             }
+        }
+    });
+    rsx! {
+        document::Title { "{title} · Brew ni Cat Stock" }
+        div { class: "head",
+            {back_link}
             h1 { "{title}" }
             div { class: "head-actions", {children} }
         }

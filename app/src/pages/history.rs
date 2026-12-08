@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use crate::data::Ctx;
 use crate::local;
 use crate::model::MoveRow;
-use crate::ui::PageHead;
+use crate::ui::{Icon, PageHead};
 use crate::Route;
 
 const PAGE: usize = 60;
@@ -63,9 +63,11 @@ pub fn HistoryPage() -> Element {
                 Link { class: "btn primary", to: Route::StockPage {}, "Go to Stock" }
             }
         } else {
-            div { class: "chips",
+            div { class: "chips", role: "group", aria_label: "Show",
                 button {
+                    r#type: "button",
                     class: if filter().is_none() { "chip-btn on" } else { "chip-btn" },
+                    aria_pressed: if filter().is_none() { "true" } else { "false" },
                     onclick: move |_| {
                         filter.set(None);
                         limit.set(PAGE);
@@ -75,7 +77,9 @@ pub fn HistoryPage() -> Element {
                 for k in Kind::ALL {
                     button {
                         key: "{k.as_str()}",
+                        r#type: "button",
                         class: if filter() == Some(k) { "chip-btn on" } else { "chip-btn" },
+                        aria_pressed: if filter() == Some(k) { "true" } else { "false" },
                         onclick: move |_| {
                             filter.set(Some(k));
                             limit.set(PAGE);
@@ -85,9 +89,11 @@ pub fn HistoryPage() -> Element {
                 }
             }
             label { class: "search",
+                Icon { name: "search" }
                 input {
                     r#type: "search",
                     placeholder: "Find an item",
+                    aria_label: "Find an item",
                     value: "{query}",
                     oninput: move |e| {
                         query.set(e.value());

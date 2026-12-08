@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::Ctx;
 use crate::local;
 use crate::model::Item;
-use crate::ui::{amount_from, PageHead};
+use crate::ui::{amount_from, focus_next, Icon, PageHead};
 use crate::Route;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,9 +92,11 @@ pub fn CountPage() -> Element {
                 "Count what's on the shelf and type it in. Skip anything you didn't count. What you type stays on this device until you save, and each count is dated when you save."
             }
             label { class: "search",
+                Icon { name: "search" }
                 input {
                     r#type: "search",
                     placeholder: "Find an item",
+                    aria_label: "Find an item",
                     value: "{query}",
                     oninput: move |e| query.set(e.value()),
                 }
@@ -178,6 +180,14 @@ fn CountRow(item: Item, expected: f64, draft: Signal<Draft>, draft_key: String) 
         local::save(&key_l, &*draft.peek());
     };
     let pack_word = costing::fmt::plural(&item.pack_label, 2.0);
+    // Enter (Next on a phone keyboard) moves to the next box, so a count goes in without
+    // reaching for the screen.
+    let next_box = move |e: KeyboardEvent| {
+        if e.key() == Key::Enter {
+            e.prevent_default();
+            focus_next(".count-row input");
+        }
+    };
     rsx! {
         div { class: "row count-row",
             div { class: "row-main",
@@ -201,8 +211,10 @@ fn CountRow(item: Item, expected: f64, draft: Signal<Draft>, draft_key: String) 
                             inputmode: "decimal",
                             placeholder: "0",
                             aria_label: "{item.name}: {pack_word}",
+                            enterkeyhint: "next",
                             value: "{packs}",
                             oninput: move |e| set_packs(e.value()),
+                            onkeydown: next_box,
                         }
                         span { "{pack_word}" }
                     }
@@ -213,8 +225,10 @@ fn CountRow(item: Item, expected: f64, draft: Signal<Draft>, draft_key: String) 
                         inputmode: "decimal",
                         placeholder: "0",
                         aria_label: "{item.name}: {item.unit}",
+                        enterkeyhint: "next",
                         value: "{loose}",
                         oninput: move |e| set_loose(e.value()),
+                        onkeydown: next_box,
                     }
                     span { "{item.unit}" }
                 }

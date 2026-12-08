@@ -105,6 +105,7 @@ pub fn StockPage() -> Element {
                 input {
                     r#type: "search",
                     placeholder: "Find an item",
+                    aria_label: "Find an item",
                     value: "{query}",
                     oninput: move |e| query.set(e.value()),
                 }
